@@ -1,3 +1,4 @@
+use super::super::line::Line;
 use super::*;
 use grammers_mtsender::RpcError;
 use std::path::PathBuf;
@@ -152,6 +153,7 @@ async fn play(script: &[&'static str], count: usize) -> (Outcome, Fake) {
         &group,
         &Caption::default(),
         &stop,
+        &mut Line::default().join(),
         |_| {},
     )
     .await;
@@ -162,6 +164,27 @@ async fn play(script: &[&'static str], count: usize) -> (Outcome, Fake) {
 async fn an_album_gets_a_link_for_each_file_in_order() {
     let links = ["https://t.me/c/42/10", "https://t.me/c/42/11"].map(String::from);
     assert_eq!(play(&[], 2).await.0, Outcome::Sent(links.to_vec()));
+}
+
+/// The second post is uploaded while the first waits, and published after it.
+#[tokio::test(start_paused = true)]
+async fn a_post_uploads_ahead_and_waits_for_its_turn() {
+    let fake = Fake::default();
+    let small = file(10);
+    let (_switch, stop) = crate::stop::switch();
+    let mut line = Line::default();
+    let (ahead, mut place) = (line.join(), line.join());
+    let (to, group) = (channel(), [photo(&small)]);
+    let caption = Caption::default();
+    let sending = send(&fake, &to, &group, &caption, &stop, &mut place, |_| {});
+    let watching = async {
+        tokio::time::sleep(Duration::from_secs(30)).await;
+        assert_eq!(fake.parts.lock().unwrap().len(), 1);
+        assert!(fake.posted.lock().unwrap().is_empty());
+        drop(ahead);
+    };
+    let (outcome, ()) = tokio::join!(sending, watching);
+    assert!(matches!(outcome, Outcome::Sent(_)));
 }
 
 #[tokio::test(start_paused = true)]
@@ -207,6 +230,7 @@ async fn a_large_file_goes_in_parts_and_survives_trouble() {
         &[photo(&file)],
         &Caption::default(),
         &stop,
+        &mut Line::default().join(),
         on,
     )
     .await;
@@ -234,6 +258,7 @@ async fn stopping_an_upload_posts_nothing() {
         &[photo(&file)],
         &Caption::default(),
         &stop,
+        &mut Line::default().join(),
         on,
     )
     .await;
@@ -262,6 +287,7 @@ async fn stopping_does_not_wait_out_a_pause_but_lets_a_post_finish() {
             &[photo(&file)],
             &Caption::default(),
             &stop,
+            &mut Line::default().join(),
             on,
         )
         .await;

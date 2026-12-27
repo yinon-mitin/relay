@@ -8,6 +8,7 @@ use crate::caption::Caption;
 use crate::files;
 use crate::media::{self, Ready};
 use crate::stop::{self, Stop};
+use crate::telegram::line::{Line, Place};
 use crate::telegram::outbox::{NotSetUp, Outbox};
 use crate::telegram::send::{Event, Outcome};
 use anyhow::{Context, Result};
@@ -17,7 +18,9 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::task::JoinSet;
 
-const DOWNLOADS: usize = 3;
+const DOWNLOADS: usize = 4;
+/// Batches on their way: the next one uploads while this one is published.
+const SENDS: usize = 2;
 /// More than one, so a long listing does not hold up a single post.
 const RESOLVES: usize = 3;
 const PREVIEWS: usize = 4;
@@ -26,7 +29,7 @@ const PREVIEWED: usize = 60;
 const ALBUM: usize = 10;
 const GIB: u64 = 1 << 30;
 
-fn limit(name: &str, default: u64) -> u64 {
+pub fn limit(name: &str, default: u64) -> u64 {
     std::env::var(name)
         .ok()
         .and_then(|v| v.parse().ok())
@@ -106,7 +109,7 @@ fn recover() -> Result<()> {
 #[derive(Default)]
 struct Busy {
     resolving: HashSet<String>,
-    sending: bool,
+    sending: usize,
     downloads: usize,
     previews: HashSet<(String, String)>,
 }
@@ -181,23 +184,36 @@ fn next(store: &Store, busy: &Busy) -> Option<Step> {
             blocked.push(job.id.clone());
         }
     }
-    if !busy.sending {
+    if busy.sending < SENDS {
         for job in active().filter(|j| j.id != TRAY) {
             if let Some(batch) = batch(job, blocked.contains(&job.id)) {
                 return Some(Step::Send(job.id.clone(), batch));
             }
         }
     }
-    let idle = !busy.sending && busy.downloads == 0;
+    let idle = busy.sending == 0 && busy.downloads == 0;
     (idle && !blocked.is_empty()).then_some(Step::NoSpace(blocked))
 }
 
 /// What goes out next: one post of a composed job, else up to ten files.
 fn batch(job: &Job, blocked: bool) -> Option<Vec<Item>> {
-    let mut ready = job.items.iter().filter(|i| i.status == ItemStatus::Ready);
+    // What is still on its way here holds up everything behind it: the posts
+    // keep the order of the list.
+    let coming = |i: &Item| {
+        i.status == ItemStatus::Downloading || (i.status == ItemStatus::Waiting && !blocked)
+    };
+    let mut ready = Vec::new();
+    for first in &job.items {
+        if coming(first) {
+            break;
+        }
+        if first.status == ItemStatus::Ready {
+            ready.push(first);
+        }
+    }
     if job.composed {
         // An album goes out whole. One of its files may be fetched again.
-        return ready.find_map(|first| {
+        for first in ready {
             let mine = |i: &&Item| {
                 i.id == first.id
                     || (i.album == first.album
@@ -205,14 +221,16 @@ fn batch(job: &Job, blocked: bool) -> Option<Vec<Item>> {
                         && i.status != ItemStatus::Sent)
             };
             let post: Vec<Item> = job.items.iter().filter(mine).cloned().collect();
-            let whole = post.iter().all(|i| i.status == ItemStatus::Ready);
-            whole.then_some(post)
-        });
+            if post.iter().all(|i| i.status == ItemStatus::Ready) {
+                return Some(post);
+            }
+            if post.iter().any(coming) {
+                return None;
+            }
+        }
+        return None;
     }
-    let ready: Vec<&Item> = ready.collect();
-    let more = job.items.iter().any(|i| {
-        i.status == ItemStatus::Downloading || (i.status == ItemStatus::Waiting && !blocked)
-    });
+    let more = job.items.iter().any(coming);
     let files: usize = ready.iter().map(|i| i.files.len()).sum();
     if ready.is_empty() || (more && files < ALBUM) {
         return None;
@@ -236,6 +254,7 @@ async fn work() -> Result<()> {
     finish_jobs()?; // a paused job may have ended while its last files were sent
     let mut busy = Busy::default();
     let outbox = Arc::new(Outbox::default());
+    let mut line = Line::default();
     let mut tasks: JoinSet<Finished> = JoinSet::new();
     loop {
         while let Some(step) = next(&store::load()?, &busy) {
@@ -272,9 +291,10 @@ async fn work() -> Result<()> {
                     let outbox = Arc::clone(&outbox);
                     let ids: Vec<String> = items.iter().map(|i| i.id.clone()).collect();
                     set_status(&job, &ids, ItemStatus::Sending)?;
-                    busy.sending = true;
+                    busy.sending += 1;
+                    let place = line.join();
                     tasks.spawn(async move {
-                        send_items(&outbox, &job, items).await;
+                        send_items(&outbox, &job, items, place).await;
                         Finished::Send
                     });
                 }
@@ -313,7 +333,7 @@ async fn work() -> Result<()> {
                         busy.previews.remove(&(job, item));
                         continue;
                     }
-                    Finished::Send => busy.sending = false,
+                    Finished::Send => busy.sending -= 1,
                     Finished::Download => busy.downloads -= 1,
                 }
                 finish_jobs()?;
@@ -616,10 +636,10 @@ fn sweep() {
 }
 
 /// The end of a batch: every item that is still "sending" gets its status.
-async fn send_items(outbox: &Outbox, job: &str, items: Vec<Item>) {
+async fn send_items(outbox: &Outbox, job: &str, items: Vec<Item>, mut place: Place) {
     let Ok(root) = store::staging() else { return };
     // Converted copies go here and not to /tmp, which is memory.
-    let scratch = root.join(format!("{job}.sending"));
+    let scratch = root.join(format!("{job}.{}.sending", items[0].id));
     let (switch, stop) = stop::switch();
     let watched = job.to_string();
     let watch = tokio::spawn(async move {
@@ -627,7 +647,7 @@ async fn send_items(outbox: &Outbox, job: &str, items: Vec<Item>) {
         switch.stop();
         std::future::pending::<()>().await // the switch must outlive the work
     });
-    let result = post_all(outbox, job, &items, &scratch, &stop).await;
+    let result = post_all(outbox, job, &items, &scratch, &stop, &mut place).await;
     watch.abort();
     let _ = std::fs::remove_dir_all(&scratch);
     let gone = store::update(|s| {
@@ -640,7 +660,8 @@ async fn send_items(outbox: &Outbox, job: &str, items: Vec<Item>) {
             j.error = why.clone().unwrap_or_default();
         }
         for item in j.items.iter_mut() {
-            if item.status != ItemStatus::Sending {
+            // Others may be on their way in a batch of their own.
+            if item.status != ItemStatus::Sending || !items.iter().any(|i| i.id == item.id) {
                 continue;
             }
             if item.files.iter().all(|f| f.sent) {
@@ -657,7 +678,8 @@ async fn send_items(outbox: &Outbox, job: &str, items: Vec<Item>) {
                 item.bytes = item.total;
             }
         }
-        Ok(if j.status == JobStatus::Stopped {
+        let on_the_way = j.items.iter().any(|i| i.status == ItemStatus::Sending);
+        Ok(if j.status == JobStatus::Stopped && !on_the_way {
             super::end_stopped(s, job)
         } else {
             Vec::new()
@@ -691,6 +713,7 @@ async fn post_all(
     items: &[Item],
     scratch: &Path,
     stop: &Stop,
+    place: &mut Place,
 ) -> Result<()> {
     let s = store::update(|s| {
         let config = s.config.clone();
@@ -721,6 +744,9 @@ async fn post_all(
     for (n, (item, file)) in files.iter().enumerate() {
         let dir = scratch.join(n.to_string());
         std::fs::create_dir_all(&dir)?;
+        let Some(_bench) = stop.or(outbox.bench.lock()).await else {
+            return Ok(());
+        };
         match stop
             .or(media::prepare(
                 &file.path,
@@ -757,20 +783,29 @@ async fn post_all(
         .collect();
     ready.retain(|r| owner(&r.source).is_some_and(|(i, _)| !skip.contains(&i.id)));
 
-    for group in media::groups(ready, ALBUM) {
-        let whose: Vec<(&Item, &StagedFile)> =
-            group.iter().filter_map(|r| owner(&r.source)).collect();
-        let them: Vec<&Item> = whose.iter().map(|(i, _)| *i).collect();
-        let caption = caption(&s, j, &group, &them);
-        let last = Mutex::new(Instant::now() - Duration::from_secs(1));
-        let on = |event: Event| report(job, &them, event, &last);
-        match desk.send(&group, &caption, stop, on).await {
-            Outcome::Sent(links) => sent(j, &whose, &links)?,
-            Outcome::Failed(e) => settle(job, &them, ItemStatus::Error, &e)?,
-            Outcome::Unsure(e) => settle(job, &them, ItemStatus::Unsure, &e)?,
-            Outcome::Stopped => return Ok(()),
-        }
-    }
+    let groups = media::groups(ready, ALBUM);
+    let places = place.split(groups.len());
+    let (files, desk, s) = (&files, &desk, &s);
+    let posts = groups
+        .into_iter()
+        .zip(places)
+        .map(|(group, mut place)| async move {
+            let owner = |file: &Path| files.iter().find(|(_, f)| f.path == file).copied();
+            let whose: Vec<(&Item, &StagedFile)> =
+                group.iter().filter_map(|r| owner(&r.source)).collect();
+            let them: Vec<&Item> = whose.iter().map(|(i, _)| *i).collect();
+            let caption = caption(s, j, &group, &them);
+            let last = Mutex::new(Instant::now() - Duration::from_secs(1));
+            let on = |event: Event| report(job, &them, event, &last);
+            match desk.send(&group, &caption, stop, &mut place, on).await {
+                Outcome::Sent(links) => sent(j, &whose, &links)?,
+                Outcome::Failed(e) => settle(job, &them, ItemStatus::Error, &e)?,
+                Outcome::Unsure(e) => settle(job, &them, ItemStatus::Unsure, &e)?,
+                Outcome::Stopped => {}
+            }
+            Ok::<_, anyhow::Error>(()) // only now the next one may publish
+        });
+    futures_util::future::try_join_all(posts).await?;
     Ok(())
 }
 
@@ -806,7 +841,6 @@ fn report(job: &str, items: &[&Item], event: Event, last: &Mutex<Instant>) {
         Event::Progress { file, sent, total } => {
             let item = s.item_mut(job, &items[file].id)?;
             (item.bytes, item.total) = (sent, total);
-            s.job_mut(job)?.wait_until = 0;
             Ok(())
         }
         Event::Publishing => {

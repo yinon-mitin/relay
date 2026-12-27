@@ -26,6 +26,9 @@ work.
 - **Never posts twice by accident.** It remembers what is in which channel and
   asks before a repeat. If the connection breaks at the moment of publishing,
   it says so instead of trying again.
+- **Several at a time.** Four files download at once, large ones in four parts
+  where the site allows it. Two posts upload side by side, but they are published
+  one by one, in the order of the list.
 - **Stops at once,** except in the moment a post is being published.
 
 ## Install

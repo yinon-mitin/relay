@@ -189,6 +189,7 @@ async fn send(
             }
         }
     }
+    let mut line = telegram::line::Line::default();
     for (n, group) in media::groups(ready, album).into_iter().enumerate() {
         let caption = Caption::from(if n == 0 { caption } else { "" });
         let on = |event: Event| match event {
@@ -198,7 +199,9 @@ async fn send(
             Event::Publishing => say(json!({"event": "publishing"})),
             Event::Wait(seconds) => say(json!({"event": "wait", "seconds": seconds})),
         };
-        let outcome = account.send(&channel, &group, &caption, &stop, on).await;
+        let outcome = account
+            .send(&channel, &group, &caption, &stop, &mut line.join(), on)
+            .await;
         for (n, item) in group.iter().enumerate() {
             let file = &item.source;
             say(match &outcome {

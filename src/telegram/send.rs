@@ -4,11 +4,11 @@
 //! number. Publishing cannot. A post carries a random number that Telegram
 //! accepts once, so the same request may be repeated after a lost connection,
 //! and when even that does not settle it, the outcome is `Unsure`.
-use super::{Account, channels::Channel};
+use super::{Account, channels::Channel, line::Place};
 use crate::caption::Caption;
 use crate::media::{Kind, Ready};
 use crate::stop::Stop;
-use futures_util::{StreamExt, stream};
+use futures_util::{StreamExt, TryStreamExt, stream};
 use grammers_client::Client;
 use grammers_mtsender::InvocationError;
 use grammers_tl_types as tl;
@@ -20,7 +20,11 @@ use std::time::Duration;
 
 const PART: u64 = 512 * 1024;
 const BIG: u64 = 10 << 20;
+/// Parts of one file. Measured: more of them, or more connections, are not
+/// faster, four already fill the line.
 const AT_ONCE: usize = 4;
+/// Files of one album. This saves the pauses between small files.
+const FILES: usize = 3;
 const TRIES: u32 = 5;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -438,7 +442,8 @@ fn links(caption: &Caption) -> Vec<tl::enums::MessageEntity> {
     caption.links.iter().map(entity).collect()
 }
 
-/// Send one post: a single file or an album. `stop` works until the post is
+/// Send one post: a single file or an album. It uploads at once and publishes
+/// when its turn has come. `stop` works until the post is
 /// being published, and again while Telegram makes us wait with that.
 pub async fn send<W: Wire>(
     wire: &W,
@@ -446,27 +451,29 @@ pub async fn send<W: Wire>(
     group: &[Ready],
     caption: &Caption,
     stop: &Stop,
+    place: &mut Place,
     on: impl Fn(Event) + Sync,
 ) -> Outcome {
-    let uploads = async {
-        let mut album = Vec::new();
-        for (file, item) in group.iter().enumerate() {
+    let one = |file: usize| {
+        let on = &on;
+        async move {
             let progress = |sent, total| on(Event::Progress { file, sent, total });
-            let mut media = media(wire, item, &on, progress).await?;
+            let mut media = media(wire, &group[file], on, progress).await?;
             if group.len() > 1 {
-                let taken = patiently(|| wire.store(to, media.clone()), &on).await?;
+                let taken = patiently(|| wire.store(to, media.clone()), on).await?;
                 media = stored(taken).ok_or("Telegram did not take the file")?;
             }
-            album.push(tl::types::InputSingleMedia {
+            Ok::<_, String>(tl::types::InputSingleMedia {
                 media,
                 random_id: random().map_err(|e| e.to_string())?,
                 message: if file == 0 { &caption.text } else { "" }.to_string(),
                 entities: (file == 0 && !caption.links.is_empty()).then(|| links(caption)),
-            });
+            })
         }
-        Ok::<_, String>(album)
     };
-    let album = match stop.or(uploads).await {
+    // In the order of the album, whichever is done first.
+    let uploads = stream::iter(0..group.len()).map(one).buffered(FILES);
+    let album: Vec<_> = match stop.or(place.upload(uploads.try_collect())).await {
         None => return Outcome::Stopped,
         Some(Err(e)) => return Outcome::Failed(e),
         Some(Ok(album)) => album,
@@ -474,7 +481,7 @@ pub async fn send<W: Wire>(
     let randoms: Vec<i64> = album.iter().map(|m| m.random_id).collect();
 
     // The last chance to stop before the post may exist.
-    if stop.or(std::future::ready(())).await.is_none() {
+    if stop.or(place.turn()).await.is_none() {
         return Outcome::Stopped;
     }
     on(Event::Publishing);
@@ -522,9 +529,10 @@ impl Account {
         group: &[Ready],
         caption: &Caption,
         stop: &Stop,
+        place: &mut Place,
         on: impl Fn(Event) + Sync,
     ) -> Outcome {
-        send(&self.client, to, group, caption, stop, on).await
+        send(&self.client, to, group, caption, stop, place, on).await
     }
 }
 

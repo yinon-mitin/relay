@@ -1,5 +1,6 @@
 //! One connection for the whole life of the worker, opened at the first post.
 use super::channels::{self, Channel};
+use super::line::Place;
 use super::send::{Event, Outcome};
 use super::{Account, account};
 use crate::media::Ready;
@@ -20,7 +21,11 @@ impl std::fmt::Display for NotSetUp {
 impl std::error::Error for NotSetUp {}
 
 #[derive(Default)]
-pub struct Outbox(Mutex<Option<Arc<Account>>>);
+pub struct Outbox {
+    account: Mutex<Option<Arc<Account>>>,
+    /// Held while a file is made ready: one conversion takes all processors.
+    pub bench: Mutex<()>,
+}
 
 /// An open way into one channel.
 pub enum Desk {
@@ -38,7 +43,7 @@ impl Outbox {
         if account::Stored::load()?.is_none() {
             return Err(NotSetUp(account::NOT_LOGGED_IN).into());
         }
-        let mut held = self.0.lock().await;
+        let mut held = self.account.lock().await;
         let account = match &*held {
             Some(account) => Arc::clone(account),
             None => {
@@ -71,12 +76,13 @@ impl Desk {
         group: &[Ready],
         caption: &crate::caption::Caption,
         stop: &Stop,
+        place: &mut Place,
         on: impl Fn(Event) + Sync,
     ) -> Outcome {
         match self {
-            Desk::Real(account, to) => account.send(to, group, caption, stop, on).await,
+            Desk::Real(account, to) => account.send(to, group, caption, stop, place, on).await,
             #[cfg(debug_assertions)]
-            Desk::Pretend(desk) => desk.send(group, caption, stop, on).await,
+            Desk::Pretend(desk) => desk.send(group, caption, stop, place, on).await,
         }
     }
 }
@@ -125,6 +131,7 @@ mod pretend {
             group: &[Ready],
             caption: &crate::caption::Caption,
             stop: &Stop,
+            place: &mut Place,
             on: impl Fn(Event) + Sync,
         ) -> Outcome {
             let names: Vec<_> = group
@@ -146,13 +153,21 @@ mod pretend {
             match self.mode.as_str() {
                 "failed" => return Outcome::Failed("refused".into()),
                 "unsure" => return Outcome::Unsure("no answer".into()),
+                // The earlier the post, the longer it takes.
+                "backwards" => {
+                    let time = Duration::from_millis(1200 / calls as u64);
+                    place.upload(tokio::time::sleep(time)).await;
+                }
                 mode if mode == "upload" || (mode == "second" && calls > 1) => {
                     let work = tokio::time::sleep(Duration::from_secs(20));
-                    if stop.or(work).await.is_none() {
+                    if stop.or(place.upload(work)).await.is_none() {
                         return Outcome::Stopped;
                     }
                 }
                 _ => {}
+            }
+            if stop.or(place.turn()).await.is_none() {
+                return Outcome::Stopped;
             }
             on(Event::Publishing);
             match self.mode.as_str() {

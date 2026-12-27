@@ -96,6 +96,7 @@ impl Rig {
         .env("RELAY_PRETEND", &self.root)
         // The test runs the worker itself, so it knows when it has ended.
         .env("RELAY_NO_WORKER", "1")
+        .env("RELAY_SPLIT", "40")
         .env("RELAY_FREE_MIN", "0");
         cmd
     }
@@ -278,24 +279,53 @@ impl Web {
         std::thread::spawn(move || {
             for mut stream in listener.incoming().flatten() {
                 count.fetch_add(1, Ordering::SeqCst);
-                let mut head = [0; 4096];
-                let n = stream.read(&mut head).unwrap_or(0);
-                let head = String::from_utf8_lossy(&head[..n]).into_owned();
-                let path = head.split(' ').nth(1).unwrap_or("/");
-                let (kind, body) = if path.starts_with("/post") {
-                    let page = b"<meta property='og:image' content='/x.png'>";
-                    ("text/html", page.to_vec())
-                } else if path.starts_with("/wall") {
-                    ("text/html", b"<html>sign in</html>".to_vec())
-                } else {
-                    ("image/png", picture(path))
-                };
-                let head = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                    body.len()
-                );
-                let _ = stream.write_all(head.as_bytes());
-                let _ = stream.write_all(&body);
+                std::thread::spawn(move || {
+                    let mut head = [0; 4096];
+                    let n = stream.read(&mut head).unwrap_or(0);
+                    let head = String::from_utf8_lossy(&head[..n]).into_owned();
+                    let path = head.split(' ').nth(1).unwrap_or("/");
+                    if path.contains("slow") {
+                        std::thread::sleep(Duration::from_millis(600));
+                    }
+                    // `/parts.png` can be had in parts, `/lame.png` only says so.
+                    if path.contains("parts") || path.contains("lame") {
+                        let body = picture(path);
+                        let range = head.lines().find_map(|l| l.strip_prefix("range: bytes="));
+                        let range = range.filter(|_| path.contains("parts")).map(|r| {
+                            let (from, to) = r.trim().split_once('-').unwrap();
+                            (from.parse::<usize>().unwrap(), to.parse::<usize>().unwrap())
+                        });
+                        let (from, to) = range.unwrap_or((0, body.len() - 1));
+                        let status = match range {
+                            Some(_) => format!(
+                                "206 Partial Content\r\nContent-Range: bytes {from}-{to}/{}",
+                                body.len()
+                            ),
+                            None => "200 OK".into(),
+                        };
+                        let head = format!(
+                            "HTTP/1.1 {status}\r\nContent-Type: image/png\r\nAccept-Ranges: bytes\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                            to - from + 1
+                        );
+                        let _ = stream.write_all(head.as_bytes());
+                        let _ = stream.write_all(&body[from..=to]);
+                        return;
+                    }
+                    let (kind, body) = if path.starts_with("/post") {
+                        let page = b"<meta property='og:image' content='/x.png'>";
+                        ("text/html", page.to_vec())
+                    } else if path.starts_with("/wall") {
+                        ("text/html", b"<html>sign in</html>".to_vec())
+                    } else {
+                        ("image/png", picture(path))
+                    };
+                    let head = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    );
+                    let _ = stream.write_all(head.as_bytes());
+                    let _ = stream.write_all(&body);
+                });
             }
         });
         Web { base, asked }
@@ -921,4 +951,67 @@ fn a_repeat_in_one_channel_is_new_in_another() {
     rig.ok(&["confirm", &id]);
     rig.work();
     assert_eq!(rig.posted()[1]["channel"], "-1002");
+}
+
+// ---- Several at a time -----------------------------------------------------
+
+#[test]
+fn a_large_file_comes_in_parts_when_the_site_can_do_that() {
+    for (name, requests) in [("parts.png", 4), ("lame.png", 4)] {
+        let (rig, web) = (Rig::new("ok"), Web::new());
+        rig.gallery(&[web.url(name)]);
+        rig.ok(&["add", "--collect", &web.url("album")]);
+        rig.work();
+        let staged = rig.staged();
+        assert_eq!(staged.len(), 1, "{name}");
+        assert_eq!(
+            std::fs::read(&staged[0]).unwrap(),
+            picture(&format!("/{name}"))
+        );
+        assert_eq!(web.asked.load(Ordering::SeqCst), requests, "{name}");
+    }
+}
+
+/// The first file is the last to arrive, and the first post takes the longest
+/// to upload; the channel shows them as the list does.
+#[test]
+fn posts_keep_the_order_of_the_list() {
+    let (rig, web) = (Rig::new("backwards"), Web::new());
+    let mut urls = web.urls(23);
+    urls[0] = web.url("slow.png");
+    rig.gallery(&urls);
+    let id = rig.ok(&["add", &web.url("album")]);
+    rig.work();
+    rig.ok(&["confirm", &id]);
+    rig.work();
+    let names: Vec<String> = rig.posts().concat();
+    let wanted: Vec<_> = urls.iter().map(|u| u.rsplit('/').next().unwrap()).collect();
+    assert_eq!(names, wanted);
+    assert!(rig.items().iter().all(|s| s == "sent"));
+    assert_eq!(rig.history().len(), 23);
+}
+
+#[test]
+fn separate_posts_from_the_grid_keep_their_order() {
+    let rig = Rig::new("backwards");
+    let names = ["a.png", "b.png", "c.png", "d.png", "e.png"];
+    rig.own(&names, false);
+    rig.ok(&["tray", "send"]);
+    rig.work();
+    assert_eq!(rig.posts(), names.map(|n| [n]));
+}
+
+/// Two posts are uploading; both go back, neither is published.
+#[test]
+fn stopping_ends_every_upload_under_way() {
+    let rig = Rig::new("upload");
+    rig.own(&["a.png", "b.png", "c.png"], false);
+    rig.ok(&["tray", "send"]);
+    let mut worker = rig.work_until("two uploads", |j| {
+        (0..2).all(|n| j["items"][n]["total"] == 9)
+    });
+    rig.ok(&["stop", rig.job()["id"].as_str().unwrap()]);
+    worker.wait().unwrap();
+    assert_eq!((rig.posted().len(), rig.tray().len()), (0, 3));
+    assert!(rig.tray().iter().all(|i| i["status"] == "ready"));
 }

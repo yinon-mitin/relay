@@ -113,10 +113,14 @@ pub fn client() -> Result<reqwest::Client> {
     if let Some(client) = CLIENT.get() {
         return Ok(client.clone());
     }
-    let made = reqwest::Client::builder()
-        .connect_timeout(Duration::from_secs(20))
-        .build()?;
+    let made = new_client()?;
     Ok(CLIENT.get_or_init(|| made).clone())
+}
+
+/// A client with connections of its own.
+pub fn new_client() -> Result<reqwest::Client> {
+    let client = reqwest::Client::builder().connect_timeout(Duration::from_secs(20));
+    Ok(client.build()?)
 }
 
 pub async fn sha256(path: &Path) -> Result<String> {

@@ -9,6 +9,9 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt};
 const IDLE: Duration = Duration::from_secs(60);
 const REPORT: Duration = Duration::from_millis(400);
 const ATTEMPTS: u32 = 3;
+/// Files from this size on come over several connections, if the site allows.
+const SPLIT: u64 = 20 << 20;
+const CONNECTIONS: u64 = 4;
 
 /// Writes progress to the queue file, not more often than the window needs.
 struct Progress<'a> {
@@ -72,7 +75,7 @@ async fn one(job: &str, id: &str, item: &Item, dir: &Path) -> Result<()> {
     }
     let mut attempt = 1;
     let error = loop {
-        match direct(item, dir, &mut progress).await {
+        match direct(item, dir, &mut progress, attempt == 1).await {
             Ok(()) => return Ok(()),
             Err(Failure::Final(e)) => break e,
             Err(Failure::Retry(e)) if attempt >= ATTEMPTS => break e,
@@ -94,18 +97,109 @@ enum Failure {
     Final(anyhow::Error),
 }
 
-async fn direct(item: &Item, dir: &Path, progress: &mut Progress<'_>) -> Result<(), Failure> {
+/// Ask for the rest of a file in equal parts, each over its own connection.
+/// The answer that is already here gives the first one. `None` unless the site
+/// promises exactly these parts of exactly this file.
+async fn split(
+    first: &reqwest::Response,
+    referer: Option<&str>,
+    total: u64,
+) -> Option<Vec<(u64, reqwest::Response)>> {
+    use reqwest::header::{ACCEPT_RANGES, CONTENT_RANGE, ETAG, IF_RANGE, LAST_MODIFIED};
+    let head = first.headers();
+    if head.get(ACCEPT_RANGES)?.as_bytes() != b"bytes" {
+        return None;
+    }
+    let strong = |v: &&reqwest::header::HeaderValue| !v.as_bytes().starts_with(b"W/");
+    let version = head.get(ETAG).filter(strong).or(head.get(LAST_MODIFIED));
+    let size = total.div_ceil(CONNECTIONS);
+    let part = |n: u64| async move {
+        let (from, to) = (n * size, ((n + 1) * size).min(total) - 1);
+        let mut request = crate::util::new_client()
+            .ok()?
+            .get(first.url().clone())
+            .header(reqwest::header::USER_AGENT, BROWSER)
+            .header(reqwest::header::RANGE, format!("bytes={from}-{to}"));
+        if let Some(version) = version {
+            request = request.header(IF_RANGE, version);
+        }
+        if let Some(page) = referer {
+            request = request.header(reqwest::header::REFERER, page);
+        }
+        let resp = request.send().await.ok()?;
+        let range = resp.headers().get(CONTENT_RANGE)?.to_str().ok()?;
+        let right = resp.status().as_u16() == 206 && range == format!("bytes {from}-{to}/{total}");
+        right.then_some((from, resp))
+    };
+    let parts = futures_util::future::join_all((1..CONNECTIONS).map(part));
+    let parts = tokio::time::timeout(Duration::from_secs(15), parts).await;
+    parts.ok()?.into_iter().collect()
+}
+
+/// Write the parts to their places in one file.
+async fn gather(
+    first: reqwest::Response,
+    rest: Vec<(u64, reqwest::Response)>,
+    total: u64,
+    path: &Path,
+    progress: &mut Progress<'_>,
+) -> Result<()> {
+    use std::os::unix::fs::FileExt;
+    let file = std::fs::File::create(path)?;
+    let state = std::sync::Mutex::new((0u64, progress));
+    let mut parts = vec![(0, first)];
+    parts.extend(rest);
+    let ends: Vec<u64> = parts.iter().skip(1).map(|p| p.0).chain([total]).collect();
+    let work = parts
+        .into_iter()
+        .zip(ends)
+        .map(|((mut at, mut resp), end)| {
+            let (file, state) = (&file, &state);
+            async move {
+                while at < end {
+                    let chunk = tokio::time::timeout(IDLE, resp.chunk())
+                        .await
+                        .context("The transfer stalled")?
+                        .map_err(|e| e.without_url())?
+                        .context("The site sent too little")?;
+                    // The first answer goes on to the end of the file.
+                    let fits = chunk.len().min((end - at) as usize);
+                    file.write_all_at(&chunk[..fits], at)?;
+                    at += fits as u64;
+                    let mut state = state.lock().expect("no panic inside");
+                    state.0 += fits as u64;
+                    let bytes = state.0;
+                    state.1.report(bytes, total);
+                }
+                Ok::<_, anyhow::Error>(())
+            }
+        });
+    futures_util::future::try_join_all(work).await?;
+    file.sync_all()?;
+    Ok(())
+}
+
+async fn direct(
+    item: &Item,
+    dir: &Path,
+    progress: &mut Progress<'_>,
+    may_split: bool,
+) -> Result<(), Failure> {
     let retry = |e: anyhow::Error| Failure::Retry(e);
     let stop = |e: anyhow::Error| Failure::Final(e);
     let client = crate::util::client().map_err(stop)?;
     let mut last = None;
+    let mut asked_from = None;
     // Some hosts demand the page as referer and others refuse a foreign one.
     for referer in [Some(&item.page), None] {
         let mut request = client
             .get(&item.url)
             .header(reqwest::header::USER_AGENT, BROWSER);
-        if let Some(page) = referer.filter(|p| p.starts_with("http")) {
-            request = request.header(reqwest::header::REFERER, page.as_str());
+        asked_from = referer
+            .map(String::as_str)
+            .filter(|p| p.starts_with("http"));
+        if let Some(page) = asked_from {
+            request = request.header(reqwest::header::REFERER, page);
         }
         let resp = tokio::time::timeout(IDLE, request.send())
             .await
@@ -142,6 +236,15 @@ async fn direct(item: &Item, dir: &Path, progress: &mut Progress<'_>) -> Result<
     let total = resp.content_length().unwrap_or(0);
     let dest = crate::util::free_name(dir, &file_name(&item.name, &kind));
     let part = dir.join(".part");
+    if may_split
+        && total >= super::worker::limit("RELAY_SPLIT", SPLIT)
+        && let Some(rest) = split(&resp, asked_from, total).await
+    {
+        gather(resp, rest, total, &part, progress)
+            .await
+            .map_err(retry)?;
+        return std::fs::rename(&part, &dest).map_err(|e| stop(e.into()));
+    }
     let mut file = tokio::fs::File::create(&part)
         .await
         .map_err(|e| stop(e.into()))?;
