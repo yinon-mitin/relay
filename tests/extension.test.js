@@ -130,10 +130,10 @@ async function main() {
     const ext = await connect(worker.webSocketDebuggerUrl)
     await ext.run("LIMITS.pause = 20")
 
-    const press = (address, collect) => ext.run(`(async () => {
+    const press = (address, collect, all) => ext.run(`(async () => {
       const tab = await chrome.tabs.create({ url: ${JSON.stringify(address)} })
       while ((await chrome.tabs.get(tab.id)).status !== "complete") await new Promise((r) => setTimeout(r, 50))
-      sendPage(await chrome.tabs.get(tab.id), ${collect})
+      sendPage(await chrome.tabs.get(tab.id), ${collect}, ${all})
     })()`)
 
     await press(`${site}/photo`)
@@ -152,7 +152,13 @@ async function main() {
     }
 
     const list = `${site}/index.php?page=post&s=list&tags=x`
-    await press(list)
+    const second = `${list}&pid=2`
+    await press(second)
+    const one = await until("one page", () => jobs().find((j) => j.source === second))
+    assert.deepStrictEqual(one.items.map((i) => new URL(i.url).searchParams.get("id")).sort(),
+      ["3", "4"], "only the open page of the list")
+
+    await press(list, undefined, true)
     const board = await until("list job", () => jobs().find((j) => j.source === list))
     assert.deepStrictEqual(board.items.map((i) => new URL(i.url).searchParams.get("id")).sort(),
       ["1", "2", "3", "4", "5", "6"], "every page, each post once")
@@ -166,7 +172,7 @@ async function main() {
 
     blocked = true
     const count = jobs().length
-    await press(`${list}2`)
+    await press(`${list}2`, undefined, true)
     const title = await until("blocked notice", async () => {
       const t = await ext.run("chrome.action.getTitle({})")
       return t.includes("check your browser") && t

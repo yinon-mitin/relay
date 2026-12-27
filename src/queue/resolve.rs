@@ -199,7 +199,10 @@ async fn gallery_dl(source: &str) -> Result<Option<Found>> {
     cmd.args(gallery_config(source)?)
         // Some sites answer 404 now and then for a post that exists, and one
         // such answer ends the whole listing.
-        .args(["--retries", "3", "--option", "retry-codes=[404,429,430]"])
+        .args(["--retries", "4", "--option", "retry-codes=[404,429,430]"])
+        // "Too many requests" usually passes in ten seconds. gallery-dl would
+        // wait a minute each time.
+        .args(["--option", "sleep-429=linear=12"])
         .args(["--resolve-json", "--input-file", "-"]);
     let out = match ask(cmd, source, LISTING_LIMIT).await {
         Ok(out) => out,

@@ -9,7 +9,9 @@ work.
 
 - **From the web.** Press `Alt+Shift+R` on a post, a gallery, or a profile.
   Relay downloads what is there, sends it, and deletes the original. From a
-  long list you can pick just the ones you want.
+  long list you can pick just the ones you want. Where a list has numbered
+  pages, the key takes the open page; *Send this and all following pages* in the
+  menu of the right mouse button takes the rest too.
 - **From your computer.** Drop files on the window. Nothing goes out until you
   press Send, and your files are never changed or deleted.
 - **Collect first, sort later.** Switch to *Collect*, and pages from the browser
@@ -19,7 +21,8 @@ work.
   repaired without quality loss or converted to H.264. Photos over the limits
   get a smaller copy, or go as files, unchanged, if you turn that on. GIFs become silent animations.
 - **Says where it is from,** if you turn that on: a link behind a word under the
-  post, and one for each page when an album is made of several.
+  post, and one for each page when an album is made of several. The words are
+  in the language of the system.
 - **Never posts twice by accident.** It remembers what is in which channel and
   asks before a repeat. If the connection breaks at the moment of publishing,
   it says so instead of trying again.
@@ -57,6 +60,12 @@ It needs `ffmpeg`, and `gallery-dl` and `yt-dlp` for pages from the web.
 | `Ctrl+V` | add copied files or a link |
 | `Ctrl+O` | choose files |
 | `+`, `-`, `Ctrl` + wheel | thumbnail size |
+| `Ctrl+,` | settings, with a list of all keys |
+| `Ctrl+1`, `Ctrl+2` | queue, sent posts |
+| `Ctrl+F` | search sent posts |
+| `Ctrl+K` | choose the channel |
+| `Ctrl+P` | pause or resume everything |
+| `Ctrl+W` | close the window |
 
 A left click on the bar icon shows what is being sent. To bind a key to the
 window: `omarchy-shell io.github.yinon-mitin.relay window`.

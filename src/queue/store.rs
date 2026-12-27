@@ -148,8 +148,6 @@ pub struct Job {
 pub struct Config {
     /// Put the source link under each post.
     pub caption_source: bool,
-    /// The language of the words that carry the link: "ru", otherwise English.
-    pub caption_language: String,
     /// Photos that Telegram would reduce go as files.
     pub photo_files: bool,
     /// Where to send: a chat id.

@@ -786,7 +786,7 @@ fn caption(s: &Store, job: &Job, group: &[Ready], items: &[&Item]) -> Caption {
         let pages: Vec<String> = items.iter().map(page).collect();
         let kinds = group.iter().map(|r| r.kind);
         let files: Vec<_> = kinds.zip(pages.iter().map(String::as_str)).collect();
-        caption.sources(&files, &s.config.caption_language);
+        caption.sources(&files, &crate::util::language());
     }
     caption
 }

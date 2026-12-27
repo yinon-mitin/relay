@@ -23,6 +23,7 @@ Item {
   readonly property real tileWidth: Math.floor((width - side * 2 - gap * (cols - 1)) / cols)
   readonly property var rows: Relay.sentRows(engine.history, cols, { text: needle.text, kind: kind, days: days }, Date.now())
 
+  function search() { needle.forceActiveFocus(); needle.selectAll() }
   function again(post) {
     var own = post.files.map(function (f) { return f.path }).filter(function (p) { return !!p })
     if (own.length > 0) engine.put(own, post.files.length > 1)

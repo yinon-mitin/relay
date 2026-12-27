@@ -130,6 +130,20 @@ pub async fn sha256(path: &Path) -> Result<String> {
     .await?
 }
 
+/// The language of the desktop, from the same place the shell takes it:
+/// a file with its code. Without the file the desktop is English.
+pub fn language() -> String {
+    let set = |name| std::env::var_os(name).filter(|v| !v.is_empty());
+    let file = set("OMARCHY_LANGUAGE_FILE").map(std::path::PathBuf::from);
+    let file = file.unwrap_or_else(|| {
+        let config = set("XDG_CONFIG_HOME").map(std::path::PathBuf::from);
+        let config = config.unwrap_or_else(|| home().join(".config"));
+        config.join("omarchy/language")
+    });
+    let text = std::fs::read_to_string(file).unwrap_or_default();
+    text.trim().to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

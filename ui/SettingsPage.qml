@@ -127,23 +127,7 @@ Flickable {
         checked: root.engine.config.caption_source === true
         onClicked: root.engine.run(["config", "--caption-source", root.engine.config.caption_source ? "off" : "on"])
       }
-      Note { visible: languages.visible; text: root.engine.tr("set.captionText") }
-      Row {
-        id: languages
-        visible: root.engine.config.caption_source === true
-        spacing: Style.space(8)
-        Repeater {
-          model: [["en", "Photo 1 - Photo 2"], ["ru", "Фото 1 - Фото 2"]]
-          Act {
-            required property var modelData
-            readonly property bool on: (root.engine.config.caption_language === "ru") === (modelData[0] === "ru")
-            kind: on ? "main" : "line"
-            paper: root.paper
-            text: modelData[1]
-            onClicked: root.engine.run(["config", "--caption-language", modelData[0]])
-          }
-        }
-      }
+      Note { visible: root.engine.config.caption_source === true; text: root.engine.tr("set.captionText") }
     }
     Part {
       head: root.engine.tr("set.photos")
@@ -163,6 +147,20 @@ Flickable {
         icon: "󰆏"
         text: root.engine.tr("set.copy")
         onClicked: { Quickshell.clipboardText = root.engine.extensionDir; root.engine.say(root.engine.tr("said.copied")) }
+      }
+    }
+    Part {
+      head: root.engine.tr("set.keys")
+      Repeater {
+        model: [["Ctrl+,", "settings"], ["Ctrl+1, Ctrl+2", "keys.pages"], ["Ctrl+F", "keys.search"], ["Ctrl+K", "keys.channel"],
+          ["Ctrl+O", "keys.files"], ["Ctrl+V", "keys.paste"], ["Ctrl+A", "keys.all"], ["A", "keys.album"], ["Ctrl+Enter", "keys.send"],
+          ["Delete", "keys.drop"], ["Space", "keys.open"], ["Ctrl+P", "keys.pause"], ["+, -", "zoom"], ["Esc", "keys.back"], ["Ctrl+W", "keys.close"]]
+        Row {
+          id: hotkey
+          required property var modelData
+          Label { width: Style.space(170); text: hotkey.modelData[0]; font.bold: true }
+          Label { width: column.width - Style.space(170); text: root.engine.tr(hotkey.modelData[1]); color: root.dim; wrapMode: Text.Wrap }
+        }
       }
     }
   }

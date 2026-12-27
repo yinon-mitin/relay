@@ -39,7 +39,8 @@ function scanPage(collect, limits) {
   };
 
   // Boards running Gelbooru: every page of the list links to its posts and to
-  // the next page.
+  // the next page. Only the open page is read unless `limits.all` asks for the
+  // following ones too.
   const board = () => {
     const q = new URLSearchParams(location.search);
     return q.get("page") === "post" && q.get("s") === "list";
@@ -78,7 +79,7 @@ function scanPage(collect, limits) {
   async function walkBoard() {
     const posts = new Map();
     note(posts, boardPosts(document, location.href));
-    let next = nextPage(document, location.href);
+    let next = limits.all ? nextPage(document, location.href) : "";
     while (next && posts.size < limits.posts) {
       tell({ found: posts.size });
       await pause(limits.pause);
@@ -175,12 +176,13 @@ function scanPage(collect, limits) {
 
 const LIMITS = { posts: 5000, feed: 200, pause: 1200 };
 
-// `collect` true or false overrides the setting in Relay.
-function sendPage(tab, collect) {
+// `collect` true or false overrides the setting in Relay. `all` goes on through
+// the following pages of a list.
+function sendPage(tab, collect, all) {
   if (!tab || tab.id === undefined || !web(tab.url)) return;
   badge("\u2026", "Reading the page", false);
   chrome.scripting
-    .executeScript({ target: { tabId: tab.id }, func: scanPage, args: [collect ?? null, LIMITS] })
+    .executeScript({ target: { tabId: tab.id }, func: scanPage, args: [collect ?? null, { ...LIMITS, all: !!all }] })
     // A page the browser protects from scripts: its address can still be tried.
     .catch(() => hand({ page: tab.url, title: tab.title || "", collect }));
 }
@@ -208,6 +210,8 @@ const MENU = [
   ["item-collect", "Collect in Relay", ITEM],
   ["page-now", "Send this page to Telegram", ["page"]],
   ["page-collect", "Collect this page in Relay", ["page", "action"]],
+  ["pages-now", "Send this and all following pages", ["page", "action"]],
+  ["pages-collect", "Collect this and all following pages", ["page", "action"]],
 ];
 chrome.runtime.onInstalled.addListener(() => {
   chrome.contextMenus.removeAll(() => {
@@ -216,7 +220,8 @@ chrome.runtime.onInstalled.addListener(() => {
 });
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   const [what, way] = String(info.menuItemId).split("-");
-  (what === "item" ? sendItem.bind(null, info) : sendPage)(tab, way === "collect");
+  if (what === "item") sendItem(info, tab, way === "collect");
+  else sendPage(tab, way === "collect", what === "pages");
 });
 chrome.commands.onCommand.addListener((command, tab) => { if (command === "send") sendPage(tab); });
 chrome.action.onClicked.addListener((tab) => sendPage(tab));

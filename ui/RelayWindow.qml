@@ -133,6 +133,7 @@ FloatingWindow {
     saveZoom.restart()
   }
   function show(name) { page = name; settings = false; viewed = ""; keys.forceActiveFocus() }
+  function toggleSettings() { viewed = ""; settings = !settings; keys.forceActiveFocus() }
   function move(dx, dy) {
     var to = Relay.neighbour(rows, cursor, dx, dy)
     if (!to) return
@@ -244,10 +245,28 @@ FloatingWindow {
         else if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && ctrl) root.send()
         else if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && tile) root.press(tile, event.modifiers)
         else if (event.key === Qt.Key_Delete && root.scope === Relay.TRAY) root.drop()
-        else if (event.key === Qt.Key_A && root.picked.length > 1) root.join()
+        // By its place too: another layout has another letter on it.
+        else if ((event.key === Qt.Key_A || event.nativeScanCode === 38) && root.picked.length > 1) root.join()
         else event.accepted = false
       }
     }
+
+    // These work wherever the cursor is, a text field included, and with any
+    // keyboard layout that has a Latin one next to it.
+    component Hotkey: Shortcut { enabled: root.dropZone === "" }
+    Hotkey { sequence: "Ctrl+,"; onActivated: root.toggleSettings() }
+    Hotkey { sequence: "Ctrl+1"; onActivated: root.show("queue") }
+    Hotkey { sequence: "Ctrl+2"; onActivated: root.show("sent") }
+    Hotkey {
+      sequence: "Ctrl+F"
+      onActivated: {
+        if (root.page !== "sent" || root.settings || root.viewed !== "") root.show("sent")
+        if (sent.item) sent.item.search()
+      }
+    }
+    Hotkey { sequence: "Ctrl+K"; onActivated: { root.viewed = ""; channels.open() } }
+    Hotkey { sequence: "Ctrl+P"; onActivated: root.toggleAll() }
+    Hotkey { sequence: "Ctrl+W"; onActivated: root.dismissed() }
 
     // ---- Header ---------------------------------------------------------------------
 
@@ -313,6 +332,7 @@ FloatingWindow {
           }
         }
         ChannelPick {
+          id: channels
           engine: root.engine
           width: Math.min(Style.space(230), surface.width * 0.2)
           anchors.verticalCenter: parent.verticalCenter
@@ -323,11 +343,11 @@ FloatingWindow {
           readonly property bool paused: !root.engine.busy && root.engine.jobs.some(function (j) { return j.status === "paused" })
           kind: "bare"
           icon: paused ? "󰐊" : "󰏤"
-          hint: root.engine.tr(paused ? "act.resumeAll" : "act.pauseAll")
+          hint: root.engine.tr(paused ? "act.resumeAll" : "act.pauseAll") + " (Ctrl+P)"
           enabled: paused || root.engine.busy
           onClicked: root.toggleAll()
         }
-        Act { kind: "bare"; icon: "󰒓"; hint: root.engine.tr("settings"); onClicked: { root.viewed = ""; root.settings = !root.settings } }
+        Act { kind: "bare"; icon: "󰒓"; hint: root.engine.tr("settings") + " (Ctrl+,)"; onClicked: root.toggleSettings() }
       }
     }
 
@@ -505,6 +525,7 @@ FloatingWindow {
     }
 
     Loader {
+      id: sent
       anchors { left: parent.left; right: parent.right; top: header.bottom; bottom: footer.top }
       active: root.page === "sent" && !root.settings
       sourceComponent: SentPage { engine: root.engine; cols: root.cols + 1; side: root.side; paper: root.color; onLeave: keys.forceActiveFocus() }

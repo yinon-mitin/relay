@@ -54,6 +54,13 @@ impl Rig {
         assert!(done.unwrap().success());
     }
 
+    /// The language of the desktop.
+    fn language(&self, code: &str) {
+        let dir = self.root.join("home/.config/omarchy");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("language"), code).unwrap();
+    }
+
     fn mode(&self, mode: &str) {
         std::fs::write(self.root.join("mode"), mode).unwrap();
     }
@@ -84,6 +91,8 @@ impl Rig {
         .env("XDG_STATE_HOME", self.root.join("state"))
         .env("XDG_DOWNLOAD_DIR", self.root.join("downloads"))
         .env_remove("RELAY_STATE")
+        .env_remove("XDG_CONFIG_HOME")
+        .env_remove("OMARCHY_LANGUAGE_FILE")
         .env("RELAY_PRETEND", &self.root)
         // The test runs the worker itself, so it knows when it has ended.
         .env("RELAY_NO_WORKER", "1")
@@ -487,13 +496,8 @@ fn the_source_goes_under_the_post_when_asked() {
 #[test]
 fn an_album_from_several_pages_links_to_each() {
     let (rig, web) = (Rig::new("ok"), Web::new());
-    rig.ok(&[
-        "config",
-        "--caption-source",
-        "on",
-        "--caption-language",
-        "ru",
-    ]);
+    rig.ok(&["config", "--caption-source", "on"]);
+    rig.language("ru\n");
     let posts = [web.url("post?1"), web.url("post?2")];
     rig.browser(json!({"page": web.url("listing"), "title": "Author", "posts": posts}));
     let id = rig.job()["id"].as_str().unwrap().to_string();
@@ -849,4 +853,23 @@ fn stopping_does_not_wait_out_a_pause_telegram_asked_for() {
         (rig.items(), rig.posted().len()),
         (vec!["waiting".into()], 0)
     );
+}
+
+/// The key pressed on a list, then "all following pages": the first request
+/// must not swallow the second.
+#[test]
+fn the_rest_of_a_list_can_follow_its_open_page() {
+    let (rig, web) = (Rig::new("ok"), Web::new());
+    let posts: Vec<String> = (1..=4).map(|n| web.url(&format!("post?{n}"))).collect();
+    let ask = |posts: &[String]| {
+        rig.browser(json!({"page": web.url("listing"), "title": "Author", "posts": posts}));
+        let jobs: Value = serde_json::from_str(&rig.ok(&["list"])).unwrap();
+        let found = |j: &Value| j["found"].as_u64().unwrap_or(0);
+        let mut counts: Vec<u64> = jobs["jobs"].as_array().unwrap().iter().map(found).collect();
+        counts.retain(|n| *n > 0);
+        counts
+    };
+    assert_eq!(ask(&posts[..2]), [2]);
+    assert_eq!(ask(&posts[..2]), [2], "pressed twice is one request");
+    assert_eq!(ask(&posts), [4, 2]);
 }

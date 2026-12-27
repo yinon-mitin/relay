@@ -1,4 +1,7 @@
 #!/bin/bash
+# From Catch, Copyright (c) 2026 Taha Sadough, under the MIT license (the terms
+# are the same as in LICENSE).
+#
 # Parse-level QML syntax check for the shell plugin. Fails only on syntax
 # diagnostics: qmllint < 6.6 (Ubuntu 24.04 ships 6.4.2) exits 255 for any
 # warning and reports parse errors as bare file:line lines, while 6.6+ tags
