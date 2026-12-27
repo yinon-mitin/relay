@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Relay: photos and videos to Telegram, as posts with previews</title>
+<meta name="description" content="An Omarchy plugin that sends photos, videos and GIFs to your Telegram channels as posts with previews, not as files.">
+<link rel="canonical" href="https://yinon-mitin.github.io/relay/">
+<meta property="og:title" content="Relay: photos and videos to Telegram, as posts with previews">
+<meta property="og:image" content="https://yinon-mitin.github.io/relay/media/banner.en.png">
+<style>
+  :root { --bg:#fffcf0; --card:#f2f0e5; --line:#b7b5ac; --ink:#100f0f; --dim:#6f6e69; --accent:#205ea6; color-scheme:light dark }
+  @media (prefers-color-scheme:dark) { :root { --bg:#100f0f; --card:#1c1b1a; --line:#403e3c; --ink:#cecdc3; --dim:#9f9d96; --accent:#4385be } }
+  * { box-sizing:border-box }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.55 "JetBrainsMono Nerd Font","JetBrains Mono",ui-monospace,monospace }
+  main { max-width:960px; margin:0 auto; padding:28px 20px 60px }
+  header { display:flex; flex-wrap:wrap; align-items:baseline; gap:8px 18px }
+  h1 { font-size:40px; line-height:1.1; margin:0 auto 0 0 } h2 { font-size:19px; margin:36px 0 10px }
+  a, button { color:var(--accent) } button { font:inherit; background:none; border:0; padding:0; cursor:pointer; text-decoration:underline }
+  .lead { font-size:18px; color:var(--dim); max-width:62ch; margin:12px 0 24px }
+  .demo { display:block; width:100%; height:auto; border:1px solid var(--line) }
+  ul { list-style:none; margin:0; padding:0; display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr)); gap:16px 32px }
+  li b { display:block } pre { background:var(--card); border:1px solid var(--line); padding:14px 16px; overflow-x:auto; font:inherit; font-size:14px }
+  html[lang=en] .ru, html[lang=ru] .en { display:none }
+</style>
+<script>if ((navigator.language || '').startsWith('ru')) document.documentElement.lang = 'ru';</script>
+</head>
+<body>
+<main>
+  <header><h1>Relay</h1><a href="https://github.com/yinon-mitin/relay">GitHub</a>
+    <button type="button" onclick="const d=document.documentElement; d.lang=d.lang==='ru'?'en':'ru'"><span class="en" lang="ru">Русский</span><span class="ru" lang="en">English</span></button></header>
+  <div class="en" lang="en">
+    <p class="lead">An Omarchy plugin that sends photos, videos and GIFs to your Telegram channels as posts with previews, not as files.</p>
+    <img class="demo" src="media/demo.en.webp" width="1200" height="660" alt="Nine files are added, four become an album with a caption, and everything goes to the channel">
+    <h2>What it does</h2>
+    <ul>
+      <li><b>From the web.</b> Alt+Shift+R on a post, a gallery or a profile, and Relay sends what is there.</li>
+      <li><b>From your computer.</b> Drop files on the window. They are never changed or deleted.</li>
+      <li><b>Albums.</b> Collect files from anywhere, click them in order, add a caption.</li>
+      <li><b>Fits files to Telegram.</b> Videos that would not play are repaired or converted.</li>
+      <li><b>Asks before a repeat.</b> It remembers what is in which channel.</li>
+      <li><b>Several at a time.</b> Uploads run side by side, posts still come out in order.</li>
+    </ul>
+    <h2>Install</h2>
+    <p>You need Omarchy, ffmpeg, and for pages from the web gallery-dl and yt-dlp. The program inside is built for ARM.</p>
+    <pre>omarchy plugin add https://github.com/yinon-mitin/relay
+omarchy bar put io.github.yinon-mitin.relay --section right</pre>
+    <p><a href="https://github.com/yinon-mitin/relay/blob/main/README.md">The next steps</a> · <a href="https://github.com/yinon-mitin/relay/blob/main/docs/guide.md">Full guide</a></p>
+  </div>
+  <div class="ru" lang="ru">
+    <p class="lead">Плагин для Omarchy, который отправляет фото, видео и GIF в твои Telegram-каналы постами с превью, а не файлами.</p>
+    <img class="demo" src="media/demo.ru.webp" width="1200" height="660" alt="Добавлены девять файлов, четыре собраны в альбом с подписью, всё уходит в канал">
+    <h2>Что он умеет</h2>
+    <ul>
+      <li><b>С сайтов.</b> Alt+Shift+R на посте, в галерее или в профиле, и Relay отправит, что там есть.</li>
+      <li><b>С компьютера.</b> Перетащи файлы в окно. Они никогда не меняются и не удаляются.</li>
+      <li><b>Альбомы.</b> Копи файлы откуда угодно, отметь по порядку, добавь подпись.</li>
+      <li><b>Подгоняет файлы под Telegram.</b> Видео, которые не заиграют, чинит или конвертирует.</li>
+      <li><b>Спрашивает перед повтором.</b> Помнит, что в каком канале уже есть.</li>
+      <li><b>Работает параллельно.</b> Файлы загружаются одновременно, а посты выходят по порядку.</li>
+    </ul>
+    <h2>Установка</h2>
+    <p>Нужны Omarchy, ffmpeg, а для страниц с сайтов ещё gallery-dl и yt-dlp. Программа внутри собрана для ARM.</p>
+    <pre>omarchy plugin add https://github.com/yinon-mitin/relay
+omarchy bar put io.github.yinon-mitin.relay --section right</pre>
+    <p><a href="https://github.com/yinon-mitin/relay/blob/main/README.ru.md">Что дальше</a> · <a href="https://github.com/yinon-mitin/relay/blob/main/docs/guide.ru.md">Подробное руководство</a></p>
+  </div>
+</main>
+</body>
+</html>

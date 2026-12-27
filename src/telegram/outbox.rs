@@ -145,11 +145,13 @@ mod pretend {
                 "as_files": group[0].kind == crate::media::Kind::File
             });
             let calls = self.line("calls", &post);
-            on(Event::Progress {
-                file: 0,
-                sent: 1,
-                total: 9,
-            });
+            if self.mode != "demo" {
+                on(Event::Progress {
+                    file: 0,
+                    sent: 1,
+                    total: 9,
+                });
+            }
             match self.mode.as_str() {
                 "failed" => return Outcome::Failed("refused".into()),
                 "unsure" => return Outcome::Unsure("no answer".into()),
@@ -157,6 +159,20 @@ mod pretend {
                 "backwards" => {
                     let time = Duration::from_millis(1200 / calls as u64);
                     place.upload(tokio::time::sleep(time)).await;
+                }
+                // An upload to look at: media/src/render.py records it.
+                "demo" => {
+                    let work = async {
+                        for (file, item) in group.iter().enumerate() {
+                            let total = item.path.metadata().map_or(1, |m| m.len());
+                            for part in 1..=8 {
+                                tokio::time::sleep(Duration::from_millis(110)).await;
+                                let sent = total * part / 8;
+                                on(Event::Progress { file, sent, total });
+                            }
+                        }
+                    };
+                    place.upload(work).await;
                 }
                 mode if mode == "upload" || (mode == "second" && calls > 1) => {
                     let work = tokio::time::sleep(Duration::from_secs(20));

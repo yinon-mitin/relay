@@ -1,5 +1,7 @@
 # Relay: design
 
+[Development](development.md) · [Back to the project](../README.md)
+
 Status: approved on 2026-12-27, window included.
 
 Relay sends photos, videos, and GIFs to your Telegram channels as posts with
@@ -8,7 +10,7 @@ previews, not as files. It is an Omarchy plugin with one Rust program behind it.
 ## Sources
 
 - **The web.** A key press on a page downloads what is behind it, sends it, and
-  deletes the original. This part moves here from the Catch fork.
+  deletes the original.
 - **The computer.** Dropped or picked files. They are never deleted unless the
   user asks for that for one sending. Before sending, the user picks the
   channel, the caption, and how files are grouped into albums.
@@ -57,4 +59,4 @@ videos that must not turn into GIFs, and telling "refused" from "unknown".
 1. Done: sending.
 2. Done: the plugin with window, queue, extension, and history.
 3. Done: files from the computer.
-4. Reupload leaves Catch once Relay works for the user.
+4. Done: Reupload has left the Catch fork, where this began.
