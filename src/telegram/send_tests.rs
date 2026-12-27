@@ -146,7 +146,15 @@ async fn play(script: &[&'static str], count: usize) -> (Outcome, Fake) {
     let file = file(10);
     let (_switch, stop) = crate::stop::switch();
     let group = vec![photo(&file); count];
-    let outcome = send(&fake, &channel(), &group, "", &stop, |_| {}).await;
+    let outcome = send(
+        &fake,
+        &channel(),
+        &group,
+        &Caption::default(),
+        &stop,
+        |_| {},
+    )
+    .await;
     (outcome, fake)
 }
 
@@ -193,7 +201,15 @@ async fn a_large_file_goes_in_parts_and_survives_trouble() {
             *last.lock().unwrap() = (sent, total);
         }
     };
-    let outcome = send(&fake, &channel(), &[photo(&file)], "", &stop, on).await;
+    let outcome = send(
+        &fake,
+        &channel(),
+        &[photo(&file)],
+        &Caption::default(),
+        &stop,
+        on,
+    )
+    .await;
     assert!(matches!(outcome, Outcome::Sent(_)));
     assert_eq!(*last.lock().unwrap(), (BIG + 1, BIG + 1));
     let mut parts = fake.parts.lock().unwrap().clone();
@@ -212,7 +228,15 @@ async fn stopping_an_upload_posts_nothing() {
             switch.stop();
         }
     };
-    let outcome = send(&fake, &channel(), &[photo(&file)], "", &stop, on).await;
+    let outcome = send(
+        &fake,
+        &channel(),
+        &[photo(&file)],
+        &Caption::default(),
+        &stop,
+        on,
+    )
+    .await;
     assert_eq!(outcome, Outcome::Stopped);
     assert!(fake.posted.lock().unwrap().is_empty());
     assert!(fake.parts.lock().unwrap().len() < 20);
@@ -232,7 +256,15 @@ async fn stopping_does_not_wait_out_a_pause_but_lets_a_post_finish() {
                 switch.stop();
             }
         };
-        let outcome = send(&fake, &channel(), &[photo(&file)], "", &stop, on).await;
+        let outcome = send(
+            &fake,
+            &channel(),
+            &[photo(&file)],
+            &Caption::default(),
+            &stop,
+            on,
+        )
+        .await;
         assert_eq!(outcome == Outcome::Stopped, stopped);
         assert_eq!(fake.posted.lock().unwrap().len(), posts);
     }

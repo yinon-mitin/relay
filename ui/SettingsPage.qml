@@ -127,6 +127,23 @@ Flickable {
         checked: root.engine.config.caption_source === true
         onClicked: root.engine.run(["config", "--caption-source", root.engine.config.caption_source ? "off" : "on"])
       }
+      Note { visible: languages.visible; text: root.engine.tr("set.captionText") }
+      Row {
+        id: languages
+        visible: root.engine.config.caption_source === true
+        spacing: Style.space(8)
+        Repeater {
+          model: [["en", "Photo 1 - Photo 2"], ["ru", "Фото 1 - Фото 2"]]
+          Act {
+            required property var modelData
+            readonly property bool on: (root.engine.config.caption_language === "ru") === (modelData[0] === "ru")
+            kind: on ? "main" : "line"
+            paper: root.paper
+            text: modelData[1]
+            onClicked: root.engine.run(["config", "--caption-language", modelData[0]])
+          }
+        }
+      }
     }
     Part {
       head: root.engine.tr("set.photos")

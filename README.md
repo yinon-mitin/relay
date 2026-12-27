@@ -18,6 +18,8 @@ work.
 - **Fits files to Telegram.** Videos that would not play while loading are
   repaired without quality loss or converted to H.264. Photos over the limits
   get a smaller copy, or go as files, unchanged, if you turn that on. GIFs become silent animations.
+- **Says where it is from,** if you turn that on: a link behind a word under the
+  post, and one for each page when an album is made of several.
 - **Never posts twice by accident.** It remembers what is in which channel and
   asks before a repeat. If the connection breaks at the moment of publishing,
   it says so instead of trying again.

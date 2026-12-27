@@ -4,6 +4,7 @@ use super::store::{
     self, Item, ItemStatus, Job, JobStatus, Known, Sent, StagedFile, Store, TRAY, Via,
 };
 use super::{fetch, resolve};
+use crate::caption::Caption;
 use crate::files;
 use crate::media::{self, Ready};
 use crate::stop::{self, Stop};
@@ -757,7 +758,7 @@ async fn post_all(
         let whose: Vec<(&Item, &StagedFile)> =
             group.iter().filter_map(|r| owner(&r.source)).collect();
         let them: Vec<&Item> = whose.iter().map(|(i, _)| *i).collect();
-        let caption = caption(&s, j, &them);
+        let caption = caption(&s, j, &group, &them);
         let last = Mutex::new(Instant::now() - Duration::from_secs(1));
         let on = |event: Event| report(job, &them, event, &last);
         match desk.send(&group, &caption, stop, on).await {
@@ -770,17 +771,24 @@ async fn post_all(
     Ok(())
 }
 
-/// The user's words, then the page.
-fn caption(s: &Store, job: &Job, items: &[&Item]) -> String {
+/// The user's words, then where the files are from.
+fn caption(s: &Store, job: &Job, group: &[Ready], items: &[&Item]) -> Caption {
     let own = items
         .iter()
         .map(|i| i.caption.as_str())
         .find(|c| !c.is_empty());
-    let page = items.first().map_or("", |i| i.page.as_str());
-    let page = if page.is_empty() { &job.source } else { page };
-    let page = Some(page).filter(|p| s.config.caption_source && p.starts_with("http"));
-    let parts: Vec<&str> = own.into_iter().chain(page).collect();
-    parts.join("\n\n")
+    let mut caption = Caption::from(own.unwrap_or(""));
+    if s.config.caption_source {
+        let page = |i: &&Item| match i.page.as_str() {
+            "" => job.source.clone(),
+            page => page.to_string(),
+        };
+        let pages: Vec<String> = items.iter().map(page).collect();
+        let kinds = group.iter().map(|r| r.kind);
+        let files: Vec<_> = kinds.zip(pages.iter().map(String::as_str)).collect();
+        caption.sources(&files, &s.config.caption_language);
+    }
+    caption
 }
 
 fn report(job: &str, items: &[&Item], event: Event, last: &Mutex<Instant>) {

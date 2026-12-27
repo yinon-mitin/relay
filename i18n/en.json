@@ -150,6 +150,7 @@
   "set.web": "Pages from the browser",
   "set.collect": "Collect instead of sending at once",
   "set.caption": "Link to the source under each post",
+  "set.captionText": "The address is hidden behind words. Photos from different pages get a link each:",
   "set.photos": "Photos",
   "set.photoFiles": "Send large photos as files",
   "set.photoFilesText": "Telegram reduces photos larger than 2560 px. As files they arrive unchanged, but with a small preview, and Telegram does not mix them with other photos in one album: they go as a separate post.",

@@ -5,6 +5,7 @@
 //! accepts once, so the same request may be repeated after a lost connection,
 //! and when even that does not settle it, the outcome is `Unsure`.
 use super::{Account, channels::Channel};
+use crate::caption::Caption;
 use crate::media::{Kind, Ready};
 use crate::stop::Stop;
 use futures_util::{StreamExt, stream};
@@ -422,13 +423,25 @@ fn posts(updates: &tl::enums::Updates, sent: &[i64]) -> Option<Vec<i32>> {
     sent.iter().map(find).collect()
 }
 
+fn links(caption: &Caption) -> Vec<tl::enums::MessageEntity> {
+    let entity = |l: &crate::caption::Link| {
+        tl::types::MessageEntityTextUrl {
+            offset: l.start as i32,
+            length: l.length as i32,
+            url: l.url.clone(),
+        }
+        .into()
+    };
+    caption.links.iter().map(entity).collect()
+}
+
 /// Send one post: a single file or an album. `stop` works until the post is
 /// being published, and again while Telegram makes us wait with that.
 pub async fn send<W: Wire>(
     wire: &W,
     to: &Channel,
     group: &[Ready],
-    caption: &str,
+    caption: &Caption,
     stop: &Stop,
     on: impl Fn(Event) + Sync,
 ) -> Outcome {
@@ -444,8 +457,8 @@ pub async fn send<W: Wire>(
             album.push(tl::types::InputSingleMedia {
                 media,
                 random_id: random().map_err(|e| e.to_string())?,
-                message: if file == 0 { caption } else { "" }.to_string(),
-                entities: None,
+                message: if file == 0 { &caption.text } else { "" }.to_string(),
+                entities: (file == 0 && !caption.links.is_empty()).then(|| links(caption)),
             });
         }
         Ok::<_, String>(album)
@@ -504,7 +517,7 @@ impl Account {
         &self,
         to: &Channel,
         group: &[Ready],
-        caption: &str,
+        caption: &Caption,
         stop: &Stop,
         on: impl Fn(Event) + Sync,
     ) -> Outcome {

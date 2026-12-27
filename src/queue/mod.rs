@@ -62,6 +62,9 @@ pub enum Action {
         /// Put the source link under each post: on or off.
         #[arg(long, value_parser = ["on", "off"])]
         caption_source: Option<String>,
+        /// The language of the words that carry the link.
+        #[arg(long, value_parser = ["en", "ru"])]
+        caption_language: Option<String>,
         /// Send photos that Telegram would reduce as files: on or off.
         #[arg(long, value_parser = ["on", "off"])]
         photo_files: Option<String>,
@@ -582,6 +585,7 @@ pub async fn run(action: Action) -> Result<()> {
         Action::Tray { action } => tray(action)?,
         Action::Config {
             caption_source,
+            caption_language,
             photo_files,
             collect,
             channel,
@@ -596,6 +600,9 @@ pub async fn run(action: Action) -> Result<()> {
             let config = store::update(|s| {
                 if let Some(on) = caption_source {
                     s.config.caption_source = on == "on";
+                }
+                if let Some(language) = caption_language {
+                    s.config.caption_language = language;
                 }
                 if let Some(on) = photo_files {
                     s.config.photo_files = on == "on";

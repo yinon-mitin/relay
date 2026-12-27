@@ -480,7 +480,27 @@ fn the_source_goes_under_the_post_when_asked() {
     rig.ok(&["config", "--caption-source", "on"]);
     rig.ok(&["add", &web.url("post")]);
     rig.work();
-    assert_eq!(rig.posted()[0]["caption"], web.url("post"));
+    assert_eq!(rig.posted()[0]["caption"], "Source");
+    assert_eq!(rig.posted()[0]["links"], json!([web.url("post")]));
+}
+
+#[test]
+fn an_album_from_several_pages_links_to_each() {
+    let (rig, web) = (Rig::new("ok"), Web::new());
+    rig.ok(&[
+        "config",
+        "--caption-source",
+        "on",
+        "--caption-language",
+        "ru",
+    ]);
+    let posts = [web.url("post?1"), web.url("post?2")];
+    rig.browser(json!({"page": web.url("listing"), "title": "Author", "posts": posts}));
+    let id = rig.job()["id"].as_str().unwrap().to_string();
+    rig.ok(&["confirm", &id]);
+    rig.work();
+    assert_eq!(rig.posted()[0]["caption"], "Фото 1 - Фото 2");
+    assert_eq!(rig.posted()[0]["links"], json!(posts));
 }
 
 /// Once the codec was asked for first, and sites with many versions gave 360p.

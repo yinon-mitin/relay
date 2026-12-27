@@ -1,3 +1,4 @@
+mod caption;
 mod files;
 mod host;
 mod media;
@@ -7,6 +8,7 @@ mod telegram;
 mod util;
 
 use anyhow::{Context, Result, ensure};
+use caption::Caption;
 use clap::{Parser, Subcommand};
 use serde_json::{Value, json};
 use std::path::PathBuf;
@@ -188,7 +190,7 @@ async fn send(
         }
     }
     for (n, group) in media::groups(ready, album).into_iter().enumerate() {
-        let caption = if n == 0 { caption } else { "" };
+        let caption = Caption::from(if n == 0 { caption } else { "" });
         let on = |event: Event| match event {
             Event::Progress { file, sent, total } => say(json!({
                 "event": "progress", "file": group[file].source, "sent": sent, "total": total
@@ -196,7 +198,7 @@ async fn send(
             Event::Publishing => say(json!({"event": "publishing"})),
             Event::Wait(seconds) => say(json!({"event": "wait", "seconds": seconds})),
         };
-        let outcome = account.send(&channel, &group, caption, &stop, on).await;
+        let outcome = account.send(&channel, &group, &caption, &stop, on).await;
         for (n, item) in group.iter().enumerate() {
             let file = &item.source;
             say(match &outcome {
