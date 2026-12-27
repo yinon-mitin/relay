@@ -1,0 +1,29 @@
+[package]
+name = "relay"
+version = "0.1.0"
+edition = "2024"
+description = "Sends photos, videos, and GIFs to Telegram channels; the program behind the Omarchy Relay plugin"
+license = "MIT"
+repository = "https://github.com/yinon-mitin/relay"
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+futures-util = "0.3"
+grammers-client = { version = "0.12", default-features = false }
+grammers-mtsender = "0.12"
+grammers-session = { version = "0.12", default-features = false }
+grammers-tl-types = "0.12"
+libc = "0.2"
+md5 = "0.8"
+rpassword = "7"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "fs", "io-util", "io-std", "time", "process", "signal", "sync"] }
+
+[profile.release]
+lto = "thin"
+strip = true
+
+[dev-dependencies]
+tokio = { version = "1", features = ["test-util"] }
