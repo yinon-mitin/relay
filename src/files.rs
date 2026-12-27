@@ -24,7 +24,9 @@ pub fn state_dir() -> Result<PathBuf> {
 
 /// Replace a file in one step; it is private from the first byte.
 pub fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
-    let tmp = path.with_extension(format!("tmp{}", std::process::id()));
+    static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = path.with_extension(format!("tmp{}-{n}", std::process::id()));
     let _ = std::fs::remove_file(&tmp);
     let mut file = std::fs::OpenOptions::new()
         .create_new(true)
@@ -34,4 +36,25 @@ pub fn write_private(path: &Path, bytes: &[u8]) -> Result<()> {
     file.write_all(bytes)?;
     file.sync_all()?;
     std::fs::rename(&tmp, path).with_context(|| format!("write {}", path.display()))
+}
+
+/// Hold a lock file of ours. `None` when it is taken and `wait` is false.
+pub fn lock(name: &str, wait: bool) -> Result<Option<std::fs::File>> {
+    use std::os::fd::AsRawFd;
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .mode(0o600)
+        .open(state_dir()?.join(name))?;
+    let how = libc::LOCK_EX | if wait { 0 } else { libc::LOCK_NB };
+    while unsafe { libc::flock(file.as_raw_fd(), how) } != 0 {
+        let e = std::io::Error::last_os_error();
+        match e.kind() {
+            std::io::ErrorKind::Interrupted => {}
+            std::io::ErrorKind::WouldBlock => return Ok(None),
+            _ => return Err(e).context("lock the queue"),
+        }
+    }
+    Ok(Some(file))
 }

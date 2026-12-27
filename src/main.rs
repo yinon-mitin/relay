@@ -1,7 +1,10 @@
 mod files;
+mod host;
 mod media;
+mod queue;
 mod stop;
 mod telegram;
+mod util;
 
 use anyhow::{Context, Result, ensure};
 use clap::{Parser, Subcommand};
@@ -40,7 +43,12 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// Send files to a channel. They are not changed or deleted.
+    #[command(flatten)]
+    Queue(queue::Action),
+    /// Take over the history and settings of Catch's Reupload.
+    #[command(hide = true)]
+    ImportCatch,
+    /// Send files to a channel at once, past the queue. They are not changed or deleted.
     Send {
         #[arg(required = true)]
         files: Vec<PathBuf>,
@@ -61,6 +69,14 @@ enum Command {
 
 #[tokio::main]
 async fn main() -> std::process::ExitCode {
+    // Browsers start a program without a way to pass it a command.
+    let name = std::env::args_os().next().unwrap_or_default();
+    if std::path::Path::new(&name).ends_with("relay-host") {
+        return match host::run() {
+            Ok(()) => std::process::ExitCode::SUCCESS,
+            Err(_) => std::process::ExitCode::FAILURE,
+        };
+    }
     match run(Cli::parse().command).await {
         Ok(true) => std::process::ExitCode::SUCCESS,
         Ok(false) => std::process::ExitCode::FAILURE,
@@ -102,6 +118,8 @@ async fn run(command: Command) -> Result<bool> {
                 }
             }
         }
+        Command::Queue(action) => queue::run(action).await?,
+        Command::ImportCatch => println!("{}", queue::import_catch()?),
         Command::Send {
             files,
             channel,

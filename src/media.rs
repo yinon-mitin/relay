@@ -41,6 +41,14 @@ fn extension(path: &Path) -> String {
         .unwrap_or_default()
 }
 
+/// Width, height, and seconds, for showing. Zeros when it cannot be read.
+pub async fn look(path: &Path) -> (u32, u32, f64) {
+    match probe(path).await {
+        Ok(info) => (info.width, info.height, info.duration),
+        Err(_) => (0, 0, 0.0),
+    }
+}
+
 /// Whether the name looks like something `prepare` can take.
 pub fn is_media(path: &Path) -> bool {
     let ext = extension(path);
