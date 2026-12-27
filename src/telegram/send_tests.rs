@@ -289,3 +289,23 @@ async fn a_whole_photo_is_a_file_with_its_name_and_type() {
     let name = tl::types::DocumentAttributeFilename { file_name: name };
     assert!(doc.attributes.contains(&name.into()));
 }
+
+/// A post of one file is another request than an album; it once lost the links.
+#[tokio::test(start_paused = true)]
+async fn the_links_are_in_both_kinds_of_posts() {
+    let mut caption = Caption::default();
+    caption.sources(&[(Kind::Photo, "https://example.com/1")], "en");
+    let one = tl::types::InputSingleMedia {
+        media: tl::enums::InputMedia::Empty,
+        random_id: 1,
+        message: caption.text.clone(),
+        entities: Some(links(&caption)),
+    };
+    let sent = single(&channel(), &one);
+    assert_eq!(sent.message, "Source");
+    let Some([tl::enums::MessageEntity::TextUrl(link)]) = sent.entities.as_deref() else {
+        panic!("no link");
+    };
+    assert_eq!((link.offset, link.length), (0, 6));
+    assert_eq!(link.url, "https://example.com/1");
+}

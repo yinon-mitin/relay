@@ -66,6 +66,33 @@ pub trait Wire: Sync {
     ) -> impl Future<Output = Result<tl::enums::Updates, InvocationError>> + Send;
 }
 
+/// The request for a post of one file: Telegram takes no albums of one.
+fn single(to: &Channel, one: &tl::types::InputSingleMedia) -> tl::functions::messages::SendMedia {
+    tl::functions::messages::SendMedia {
+        silent: false,
+        background: false,
+        clear_draft: false,
+        noforwards: false,
+        update_stickersets_order: false,
+        invert_media: false,
+        allow_paid_floodskip: false,
+        peer: to.peer(),
+        reply_to: None,
+        media: one.media.clone(),
+        message: one.message.clone(),
+        random_id: one.random_id,
+        reply_markup: None,
+        entities: one.entities.clone(),
+        schedule_date: None,
+        schedule_repeat_period: None,
+        send_as: None,
+        quick_reply_shortcut: None,
+        effect: None,
+        allow_paid_stars: None,
+        suggested_post: None,
+    }
+}
+
 impl Wire for Client {
     async fn part(
         &self,
@@ -115,31 +142,7 @@ impl Wire for Client {
         media: &[tl::types::InputSingleMedia],
     ) -> Result<tl::enums::Updates, InvocationError> {
         if let [one] = media {
-            return self
-                .invoke(&tl::functions::messages::SendMedia {
-                    silent: false,
-                    background: false,
-                    clear_draft: false,
-                    noforwards: false,
-                    update_stickersets_order: false,
-                    invert_media: false,
-                    allow_paid_floodskip: false,
-                    peer: to.peer(),
-                    reply_to: None,
-                    media: one.media.clone(),
-                    message: one.message.clone(),
-                    random_id: one.random_id,
-                    reply_markup: None,
-                    entities: None,
-                    schedule_date: None,
-                    schedule_repeat_period: None,
-                    send_as: None,
-                    quick_reply_shortcut: None,
-                    effect: None,
-                    allow_paid_stars: None,
-                    suggested_post: None,
-                })
-                .await;
+            return self.invoke(&single(to, one)).await;
         }
         self.invoke(&tl::functions::messages::SendMultiMedia {
             silent: false,
