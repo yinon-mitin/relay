@@ -16,9 +16,9 @@ BarWidget {
 
   property bool opened: false
   property alias windowOpen: window.active
-  readonly property var card: Relay.card(engine.jobs)
-  readonly property var tray: Relay.tray(engine.jobs)
-  readonly property var asking: engine.jobs.find(function (j) { return j.status === "confirm" }) || null
+  readonly property var card: Relay.card(core.jobs)
+  readonly property var tray: Relay.tray(core.jobs)
+  readonly property var asking: core.jobs.find(function (j) { return j.status === "confirm" }) || null
   readonly property color ink: Commons.Color.popups.text
   readonly property color dim: Util.alpha(ink, 0.65)
 
@@ -33,7 +33,7 @@ BarWidget {
     function window(): void { root.toggleWindow() }
   }
 
-  Engine { id: engine }
+  Engine { id: core }
   // Links the program for browsers and terminals. Quiet when it is in place.
   Process { command: ["bash", Qt.resolvedUrl("bin/configure").toString().replace("file://", "")]; running: true }
 
@@ -42,10 +42,10 @@ BarWidget {
     anchors.fill: parent
     bar: root.bar
     text: "󰒊"
-    labelText: engine.busy ? engine.progress.done + "/" + engine.progress.all : root.tray.length > 0 ? String(root.tray.length) : ""
-    active: engine.needsUser
-    tooltipText: root.opened ? "" : engine.busy ? engine.tr("tip.busy").arg(engine.progress.done).arg(engine.progress.all)
-      : engine.needsUser ? engine.tr("tip.asks") : "Relay"
+    labelText: core.busy ? core.progress.done + "/" + core.progress.all : root.tray.length > 0 ? String(root.tray.length) : ""
+    active: core.needsUser
+    tooltipText: root.opened ? "" : core.busy ? core.tr("tip.busy").arg(core.progress.done).arg(core.progress.all)
+      : core.needsUser ? core.tr("tip.asks") : "Relay"
     onPressed: function (mouseButton) {
       if (mouseButton === Qt.RightButton) root.toggleWindow()
       else root.opened = !root.opened
@@ -55,7 +55,7 @@ BarWidget {
   LazyLoader {
     id: window
     active: false
-    RelayWindow { engine: engine; onDismissed: window.active = false }
+    RelayWindow { engine: core; onDismissed: window.active = false }
   }
 
   PopupCard {
@@ -82,13 +82,13 @@ BarWidget {
           color: root.ink
           font.pixelSize: Style.font.heading
           font.bold: true
-          text: root.card.job ? engine.titleOf(root.card.job) : root.tray.length > 0 ? engine.titleOf({ id: Relay.TRAY, items: root.tray }) : "Relay"
+          text: root.card.job ? core.titleOf(root.card.job) : root.tray.length > 0 ? core.titleOf({ id: Relay.TRAY, items: root.tray }) : "Relay"
         }
         Label {
           anchors { left: title.right; leftMargin: Style.space(12); right: parent.right; baseline: title.baseline }
           horizontalAlignment: Text.AlignRight
           color: root.dim
-          text: { var c = root.card.job ? root.card.job.channel_title || engine.channelName : engine.channelName; return c ? engine.tr("card.to").arg(c) : "" }
+          text: { var c = root.card.job ? root.card.job.channel_title || core.channelName : core.channelName; return c ? core.tr("card.to").arg(c) : "" }
         }
       }
 
@@ -97,7 +97,7 @@ BarWidget {
         width: parent.width
         height: Math.round(width * 10 / 16) + lineHeight
         tile: root.card.now || ({ type: "file", items: [], status: "waiting", name: "", thumb: "", kind: "photo", fraction: 0, size: 0, error: "" })
-        engine: engine
+        engine: core
         ink: root.ink
         paper: Commons.Color.popups.background
         onPressed: root.showWindow()
@@ -135,12 +135,12 @@ BarWidget {
       Label {
         width: parent.width
         wrapMode: Text.Wrap
-        color: engine.problem !== "" ? Commons.Color.urgent : root.dim
+        color: core.problem !== "" ? Commons.Color.urgent : root.dim
         visible: text !== ""
-        text: engine.problem !== "" ? engine.problem
-          : root.asking ? engine.tr("card.asks").arg(engine.titleOf(root.asking))
-          : engine.needsUser ? engine.tr("tip.asks")
-          : root.card.job ? "" : root.tray.length > 0 ? engine.tr("tray.info").arg(engine.trn("files", root.tray.length)) : engine.tr("card.empty")
+        text: core.problem !== "" ? core.problem
+          : root.asking ? core.tr("card.asks").arg(core.titleOf(root.asking))
+          : core.needsUser ? core.tr("tip.asks")
+          : root.card.job ? "" : root.tray.length > 0 ? core.tr("tray.info").arg(core.trn("files", root.tray.length)) : core.tr("card.empty")
       }
       Row {
         width: parent.width
@@ -151,20 +151,20 @@ BarWidget {
           kind: "main"
           ink: root.ink
           paper: Commons.Color.popups.background
-          text: engine.tr("card.open")
+          text: core.tr("card.open")
           onClicked: root.showWindow()
         }
         Act {
           id: two
-          readonly property bool paused: engine.jobs.some(function (j) { return j.status === "paused" })
-          visible: engine.busy || paused || root.tray.length > 0
+          readonly property bool paused: core.jobs.some(function (j) { return j.status === "paused" })
+          visible: core.busy || paused || root.tray.length > 0
           width: (parent.width - parent.spacing) / 2
           implicitHeight: Style.space(40)
           ink: root.ink
           paper: Commons.Color.popups.background
-          icon: engine.busy ? "󰏤" : paused ? "󰐊" : "󰒊"
-          text: engine.tr(engine.busy ? "act.pause" : paused ? "act.resume" : "act.send")
-          onClicked: engine.run(engine.busy ? ["pause"] : paused ? ["resume"] : ["tray", "send"])
+          icon: core.busy ? "󰏤" : paused ? "󰐊" : "󰒊"
+          text: core.tr(core.busy ? "act.pause" : paused ? "act.resume" : "act.send")
+          onClicked: core.run(core.busy ? ["pause"] : paused ? ["resume"] : ["tray", "send"])
         }
       }
     }

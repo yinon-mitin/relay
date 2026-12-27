@@ -83,7 +83,7 @@ Item {
   }
   function say(text) { problem = ""; notice = text; forget.restart() }
   function complain(text) { notice = ""; problem = errorText(text); forget.restart() }
-  function firstError(text) { return text.trim().split("\n")[0].replace(/^Error: /, "") || tr("failed") }
+  function firstError(text) { return text.trim().split("\n")[0].replace(/^(relay|Error): /, "") || tr("failed") }
 
   function add(url) { run(["add", "-"], url.trim(), function () { root.say(root.tr("said.added")) }) }
   function put(paths, album) {

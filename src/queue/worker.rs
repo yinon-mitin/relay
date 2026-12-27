@@ -508,6 +508,9 @@ async fn download_into(job: &str, item: &Item, dir: &Path) -> Result<()> {
             it.thumb = thumb;
         }
         (it.width, it.height, it.duration) = looks;
+        if item_is_photo(&first) {
+            it.duration = 0.0; // ffprobe gives a picture the length of a frame
+        }
         it.total = files.iter().map(|f| f.bytes).sum();
         it.bytes = it.total;
         if let Some(name) = first.file_name() {
@@ -526,6 +529,10 @@ async fn download_into(job: &str, item: &Item, dir: &Path) -> Result<()> {
         announce(job);
     }
     Ok(())
+}
+
+fn item_is_photo(path: &Path) -> bool {
+    store::kind_of(&path.to_string_lossy()) == "photo"
 }
 
 fn finish_jobs() -> Result<()> {
