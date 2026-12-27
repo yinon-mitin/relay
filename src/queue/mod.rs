@@ -240,6 +240,33 @@ fn settle_items(job: &mut Job, mut items: Vec<Item>) {
     };
 }
 
+/// A job that still waits for the user's answer goes where the window says at
+/// the moment of the answer. What was agreed to keeps its channel.
+fn follow_channel(job: &mut Job, config: &store::Config) {
+    if job.status != JobStatus::Confirm || job.channel == config.channel {
+        return;
+    }
+    job.channel = config.channel.clone();
+    job.channel_title = config.channel_title.clone();
+    let known = Known::load(&job.channel);
+    let single = job.items.len() == 1;
+    job.known = 0;
+    for item in &mut job.items {
+        let same = |f: &StagedFile| known.has_sum(&f.sha256);
+        let there = known.has_item(item) || (!item.files.is_empty() && item.files.iter().all(same));
+        job.known += usize::from(there);
+        match item.status {
+            ItemStatus::Waiting if there && !single => item.status = ItemStatus::Duplicate,
+            ItemStatus::Duplicate if !there => item.status = ItemStatus::Waiting,
+            _ => {}
+        }
+    }
+    if job.question != "partial" {
+        let repeat = single && job.known > 0;
+        job.question = if repeat { "repeat" } else { "many" }.to_string();
+    }
+}
+
 /// A job for the tray ends there as soon as nothing is left to ask.
 fn collect_if_ready(s: &mut store::Store, id: &str) -> Result<()> {
     let job = s.job(id)?;
@@ -608,6 +635,10 @@ pub async fn run(action: Action) -> Result<()> {
                 if let Some(channel) = named {
                     s.config.channel = channel.id;
                     s.config.channel_title = channel.title;
+                    let config = s.config.clone();
+                    for job in &mut s.jobs {
+                        follow_channel(job, &config);
+                    }
                 }
                 if let Some(columns) = columns {
                     s.config.columns = columns;

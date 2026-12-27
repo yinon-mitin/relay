@@ -357,6 +357,7 @@ async fn resolve_job(job: Job) {
         () = halted(&job.id, None, JobStatus::Resolving) => return,
     };
     let result = store::update(|s| {
+        let config = s.config.clone();
         let j = s.job_mut(&job.id)?;
         if j.status != JobStatus::Resolving {
             return Ok(());
@@ -376,6 +377,8 @@ async fn resolve_job(job: Job) {
                     j.question = "partial".into();
                     j.error = found.broken;
                 }
+                // The channel may have been changed while the page was read.
+                super::follow_channel(j, &config);
                 super::collect_if_ready(s, &job.id)?;
             }
         }

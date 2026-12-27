@@ -873,3 +873,52 @@ fn the_rest_of_a_list_can_follow_its_open_page() {
     assert_eq!(ask(&posts[..2]), [2], "pressed twice is one request");
     assert_eq!(ask(&posts), [4, 2]);
 }
+
+#[test]
+fn a_list_that_waits_for_an_answer_follows_the_chosen_channel() {
+    let (rig, web) = (Rig::new("ok"), Web::new());
+    rig.gallery(&web.urls(1));
+    rig.ok(&["add", &web.url("first")]);
+    rig.work();
+    rig.gallery(&web.urls(3));
+    // Changed while the question is open, and while the page is being read.
+    for (page, late) in [("album", true), ("again", false)] {
+        rig.ok(&["config", "--channel", "-1001"]);
+        let id = rig.ok(&["add", &web.url(page)]);
+        if late {
+            rig.work();
+            assert_eq!(rig.job()["known"], 1);
+        }
+        rig.ok(&["config", "--channel", "-1002"]);
+        rig.work();
+        let job = rig.job();
+        assert_eq!(job["channel_title"], "Two");
+        assert_eq!(job["known"], if late { 0 } else { 3 }, "asked anew");
+        if late {
+            rig.ok(&["confirm", &id]);
+            rig.work();
+            let post = rig.posted().pop().unwrap();
+            assert_eq!(post["channel"], "-1002");
+            assert_eq!(post["files"].as_array().unwrap().len(), 3);
+        }
+    }
+}
+
+/// Asked about a repeat, the user chooses a channel that does not have it.
+#[test]
+fn a_repeat_in_one_channel_is_new_in_another() {
+    let (rig, web) = (Rig::new("ok"), Web::new());
+    rig.ok(&["add", &web.url("post")]);
+    rig.work();
+    let id = rig.ok(&["add", &web.url("post")]);
+    rig.work();
+    assert_eq!(rig.job()["question"], "repeat");
+    rig.ok(&["config", "--channel", "-1002"]);
+    assert_eq!(
+        (&rig.job()["question"], &rig.job()["known"]),
+        (&json!("many"), &json!(0))
+    );
+    rig.ok(&["confirm", &id]);
+    rig.work();
+    assert_eq!(rig.posted()[1]["channel"], "-1002");
+}

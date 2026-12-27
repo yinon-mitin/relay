@@ -79,7 +79,10 @@ FloatingWindow {
     if (next.length === 1) words.text = tile.item.caption || ""
   }
   function chooseAll() {
-    var job = scope || (Relay.tray(engine.jobs).length > 0 ? Relay.TRAY : "")
+    // The list something is chosen in, or under the cursor, else the first one.
+    var here = atCursor()
+    var first = here && choosable(here) ? here : tiles.find(choosable)
+    var job = scope || (first ? first.job : "")
     if (job !== "") picked = tiles.filter(function (t) { return t.job === job }).map(function (t) { return t.key })
   }
 
@@ -240,7 +243,6 @@ FloatingWindow {
         else if (event.key === Qt.Key_Right) root.move(1, 0)
         else if (event.key === Qt.Key_Up) root.move(0, -1)
         else if (event.key === Qt.Key_Down) root.move(0, 1)
-        else if (ctrl && event.key === Qt.Key_A) root.chooseAll()
         else if (event.key === Qt.Key_Space && tile) root.viewed = tile.key
         else if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && ctrl) root.send()
         else if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && tile) root.press(tile, event.modifiers)
@@ -264,6 +266,7 @@ FloatingWindow {
         if (sent.item) sent.item.search()
       }
     }
+    Hotkey { sequence: "Ctrl+A"; enabled: root.page === "queue" && !root.settings && root.viewed === ""; onActivated: root.chooseAll() }
     Hotkey { sequence: "Ctrl+K"; onActivated: { root.viewed = ""; channels.open() } }
     Hotkey { sequence: "Ctrl+P"; onActivated: root.toggleAll() }
     Hotkey { sequence: "Ctrl+W"; onActivated: root.dismissed() }

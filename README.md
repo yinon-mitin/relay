@@ -56,6 +56,7 @@ It needs `ffmpeg`, and `gallery-dl` and `yt-dlp` for pages from the web.
 | `Shift` + click | select up to here |
 | Double click, `Space` | open |
 | `Ctrl+Enter` | send what is selected, or everything collected |
+| `Ctrl+A` | select the whole list |
 | `A` | make an album of the selection |
 | `Ctrl+V` | add copied files or a link |
 | `Ctrl+O` | choose files |
