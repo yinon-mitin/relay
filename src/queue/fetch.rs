@@ -226,9 +226,16 @@ async fn yt_dlp(item: &Item, dir: &Path, progress: &mut Progress<'_>) -> Result<
         "30",
         "--concurrent-fragments",
         "4",
-        // What Telegram plays without converting, when the site offers it.
+        "--format",
+        "bv*+ba/b",
+        // The largest there is. Only between equals: what Telegram plays
+        // without converting.
         "--format-sort",
-        "vcodec:h264,acodec:aac",
+        "res,fps,hdr:sdr,vcodec:h264,acodec:aac",
+        // Some sites show all their versions only to a program that can run
+        // their scripts.
+        "--js-runtimes",
+        "node",
         "--merge-output-format",
         "mp4",
         "--progress",

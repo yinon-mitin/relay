@@ -48,6 +48,8 @@ const server = http.createServer((req, res) => {
     more(); addEventListener("scroll", () => { if (innerHeight + scrollY > document.body.scrollHeight - 50) more() })
   </script>`)
   if (url.pathname === "/photo") return html(`<img src="/small.svg" width="50" height="50"><img src="/large.svg" width="600" height="600">`)
+  if (url.pathname === "/sizes") return html(`<img src="/s.svg" srcset="/s.svg 400w, /full.svg 2000w, /m.svg 900w" sizes="400px" width="600" height="600">`)
+  if (url.pathname === "/player") return html(`<video width="600" height="400"><source src="/a.mp4" label="360p"><source src="/b.mp4" label="1080p"><source src="/c.mp4" label="720p"></video>`)
   if (url.pathname.endsWith(".svg")) { res.setHeader("Content-Type", "image/svg+xml"); return res.end(svg) }
   html("")
 })
@@ -142,6 +144,12 @@ async function main() {
 
     await press(`${site}/photo`, true)
     await until("collected photo", () => jobs().find((j) => j.source.endsWith("/photo") && j.collect))
+
+    for (const [page, file] of [["/sizes", "/full.svg"], ["/player", "/b.mp4"]]) {
+      await press(site + page)
+      const job = await until(page, () => jobs().find((j) => j.source.endsWith(page)))
+      assert.deepStrictEqual(job.media, [site + file], "the largest version")
+    }
 
     const list = `${site}/index.php?page=post&s=list&tags=x`
     await press(list)

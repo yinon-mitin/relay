@@ -130,7 +130,14 @@ function scanPage(collect, limits) {
     const players = large(document.querySelectorAll("video"));
     if (players.length > 0) {
       const v = players[0];
-      const from = [v.currentSrc, v.src].concat(Array.from(v.querySelectorAll("source"), (s) => s.src));
+      // The player may be showing a small version of several.
+      const lines = (el) => Math.max(0, ...["size", "res", "label", "title", "src"]
+        .map((n) => /(?:^|[^\d])(\d{3,4})(?:p|$)/i.exec(el.getAttribute(n) || ""))
+        .map((m) => (m ? Number(m[1]) : 0)));
+      const best = Array.from(v.querySelectorAll("source")).filter((el) => lines(el) > 0)
+        .sort((a, b) => lines(b) - lines(a))[0];
+      const from = [best && best.src, v.currentSrc, v.src]
+        .concat(Array.from(v.querySelectorAll("source"), (el) => el.src));
       return from.map((u) => (u ? web(u) : "")).filter(Boolean).slice(0, 1);
     }
     const picture = large(document.images)[0];
@@ -138,7 +145,11 @@ function scanPage(collect, limits) {
     // The picture often links to its full-size file.
     const link = picture.closest("a[href]");
     if (link && /\.(jpe?g|png|webp|gif|avif)$/i.test(link.pathname)) return [web(link.href)];
-    return [web(picture.currentSrc || picture.src)].filter(Boolean);
+    // The page shows a size that fits the screen; the list names larger ones.
+    const sizes = (picture.srcset || "").split(/,\s+/).map((part) => part.trim().split(/\s+/))
+      .filter(([u, size]) => u && /^[\d.]+[wx]$/.test(size || ""))
+      .sort((a, b) => parseFloat(b[1]) - parseFloat(a[1]));
+    return [web((sizes[0] && sizes[0][0]) || picture.currentSrc || picture.src)].filter(Boolean);
   };
 
   (async () => {

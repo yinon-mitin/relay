@@ -483,6 +483,20 @@ fn the_source_goes_under_the_post_when_asked() {
     assert_eq!(rig.posted()[0]["caption"], web.url("post"));
 }
 
+/// Once the codec was asked for first, and sites with many versions gave 360p.
+#[test]
+fn the_largest_version_of_a_video_is_asked_for() {
+    let rig = Rig::new("ok");
+    rig.tool(
+        "yt-dlp",
+        "#!/bin/sh\ncase \"$*\" in *--paths*) echo \"$*\" > \"$(dirname \"$0\")/asked\"; exit 1;; *) echo '{\"title\":\"Film\",\"id\":\"1\"}';; esac\n",
+    );
+    rig.ok(&["add", "http://127.0.0.1:9/v"]);
+    rig.work();
+    let asked = std::fs::read_to_string(rig.root.join("bin/asked")).unwrap();
+    assert!(asked.contains("--format-sort res,"), "{asked}");
+}
+
 // ---- The browser -----------------------------------------------------------
 
 #[test]

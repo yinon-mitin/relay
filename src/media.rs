@@ -209,7 +209,7 @@ const H264: [&str; 12] = [
     "-preset",
     "veryfast",
     "-crf",
-    "20",
+    "18",
     "-pix_fmt",
     "yuv420p",
     "-vf",
