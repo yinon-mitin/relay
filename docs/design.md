@@ -1,6 +1,6 @@
 # Relay: design
 
-Status: approved on 2026-12-27. The look of the window is still open.
+Status: approved on 2026-12-27, window included.
 
 Relay sends photos, videos, and GIFs to your Telegram channels as posts with
 previews, not as files. It is an Omarchy plugin with one Rust program behind it.
@@ -23,14 +23,30 @@ previews, not as files. It is an Omarchy plugin with one Rust program behind it.
 - API keys and the login stay in the user's state folder, readable by the owner
   only. They never appear in arguments, logs, or this repository.
 
+## Queue and tray
+
+A *job* is one page or one sending. Pages go straight to the channel or, in
+collecting mode, into the *tray*: a job that never sends. Files from the
+computer always go to the tray. Sending from the tray takes items out into a
+new job, so what is on its way no longer changes. Items that stand side by side
+with the same album mark are one post; an album goes out whole or not at all.
+
+The channel is fixed when a job is made. Choosing another one later does not
+redirect it.
+
+One worker process does the work and ends when nothing is left. The window only
+reads `queue.json` and `history.jsonl` and calls the program.
+
 ## Parts
 
 | Part | Job |
 | --- | --- |
 | `src/telegram/` | login, channels, sending |
 | `src/media.rs` | makes a file fit for a Telegram post, on a copy |
-| queue, resolver, worker | from Catch, stage 2 |
-| window, browser extension | stage 2 |
+| `src/queue/` | queue file, finding media on pages, downloading, the worker |
+| `src/host.rs` | answers the browser extension |
+| `extension/` | reads the page the user is on, walks lists and feeds |
+| `BarWidget.qml`, `ui/` | bar icon, card, window; `Relay.js` holds the logic |
 
 Sending is built on [grammers](https://codeberg.org/Lonami/grammers). It is
 used through raw API calls where its helpers are too coarse: progress, silent
@@ -38,7 +54,7 @@ videos that must not turn into GIFs, and telling "refused" from "unknown".
 
 ## Stages
 
-1. Sending: login, channels, photos, videos, GIFs, albums, stop.
-2. The plugin: window, queue, extension, history, and settings from Catch.
-3. Files from the computer.
+1. Done: sending.
+2. Done: the plugin with window, queue, extension, and history.
+3. Done: files from the computer.
 4. Reupload leaves Catch once Relay works for the user.

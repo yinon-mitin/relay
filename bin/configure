@@ -1,0 +1,43 @@
+#!/bin/bash
+# Link the `relay` program and tell the browsers about it. The bar widget runs
+# this at every start: it only writes what is missing or different.
+set -euo pipefail
+
+root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+program="$root/bin/dist/relay"
+bin="$HOME/.local/bin"
+config="${XDG_CONFIG_HOME:-$HOME/.config}"
+host="io.github.yinon_mitin.relay"
+extension="iheafmjonpmdhgofbdgflphbmaepbnjo"
+
+if ! "$program" --version >/dev/null 2>&1; then
+  echo "relay: $program does not run on this machine; build it with bin/refresh-dist" >&2
+  exit 1
+fi
+
+mkdir -p -- "$bin"
+for name in relay relay-host; do
+  link="$bin/$name"
+  # Never replace a program that is not ours.
+  if [[ -e "$link" && ! -L "$link" ]]; then
+    echo "relay: $link exists and is not a link; left as it is" >&2
+    continue
+  fi
+  [[ "$(readlink -- "$link" || true)" == "$program" ]] || ln -sfn -- "$program" "$link"
+done
+
+manifest="{
+  \"name\": \"$host\",
+  \"description\": \"Relay\",
+  \"path\": \"$bin/relay-host\",
+  \"type\": \"stdio\",
+  \"allowed_origins\": [\"chrome-extension://$extension/\"]
+}"
+for browser in chromium google-chrome google-chrome-beta google-chrome-unstable \
+  BraveSoftware/Brave-Browser BraveSoftware/Brave-Origin microsoft-edge vivaldi; do
+  [[ -d "$config/$browser" ]] || continue
+  file="$config/$browser/NativeMessagingHosts/$host.json"
+  [[ -f "$file" && "$(<"$file")" == "$manifest" ]] && continue
+  mkdir -p -- "$(dirname -- "$file")"
+  printf '%s\n' "$manifest" >"$file"
+done

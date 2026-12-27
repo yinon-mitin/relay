@@ -1,0 +1,11 @@
+#!/bin/bash
+# Undo bin/configure. The queue, the history, and the Telegram login stay in
+# ~/.local/state/relay; `relay logout` before this ends the login.
+set -euo pipefail
+config="${XDG_CONFIG_HOME:-$HOME/.config}"
+for name in relay relay-host; do
+  link="${HOME:?}/.local/bin/$name"
+  if [[ -L "$link" && "$(readlink -- "$link")" == */bin/dist/relay ]]; then unlink "$link"; fi
+done
+rm -f -- "${config:?}"/{,BraveSoftware/}*/NativeMessagingHosts/io.github.yinon_mitin.relay.json
+echo "Now run: omarchy plugin remove io.github.yinon-mitin.relay"

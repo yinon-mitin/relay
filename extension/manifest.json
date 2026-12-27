@@ -1,0 +1,37 @@
+{
+  "manifest_version": 3,
+  "name": "Relay",
+  "version": "0.1.0",
+  "description": "Send photos and videos from a page to your Telegram channel.",
+  "permissions": [
+    "activeTab",
+    "contextMenus",
+    "nativeMessaging",
+    "scripting"
+  ],
+  "icons": {
+    "16": "icons/16.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  },
+  "action": {
+    "default_title": "Send this page to Telegram",
+    "default_icon": {
+      "16": "icons/16.png",
+      "48": "icons/48.png",
+      "128": "icons/128.png"
+    }
+  },
+  "commands": {
+    "send": {
+      "suggested_key": {
+        "default": "Alt+Shift+R"
+      },
+      "description": "Send this page to Telegram"
+    }
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAs3p69YR35T27Pg0pTZR7hjYgQ55xIR3cc2dolqZWZmEKxtrH85WIUoGQGAjdzKleaBKxRHGoIFey2bPm+2z20goe6fxo6T+hd39d9Z1VPnr23FNKYtZh6hF1svetMySfibNzpTWYSHOh6e7XoSQuxqVHclceKxwm6YhHYxFuMH20Sx7kxvoSKnSEXAqpSn1hEgb9qj2QzJueIkF4OGkzEEuNQNqvLyk+gig8NiOoEqqGMurULBM6pF3oCs/DpgYf9KVA/mOBwITMwTmuRy8QUoxyhRzTwOsmatOWWbycg3n+SjI+Gk2VKO/kcaho2SjLHznJygtXJolf+5Ub2vnbuwIDAQAB"
+}

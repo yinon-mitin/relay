@@ -332,17 +332,31 @@ fn take(items: &mut Vec<Item>, ids: &[String]) -> Vec<Item> {
         .collect()
 }
 
-fn put(files: Vec<PathBuf>, album: bool) -> Result<()> {
-    let mut items = Vec::new();
-    for file in files {
-        let path = file
+/// Prints how many files were added and how many were not photos or videos.
+fn put(paths: Vec<PathBuf>, album: bool) -> Result<()> {
+    let (mut files, mut skipped) = (Vec::new(), 0);
+    for path in paths {
+        let path = path
             .canonicalize()
-            .with_context(|| format!("open {}", file.display()))?;
-        ensure!(
-            path.is_file() && crate::media::is_media(&path),
-            "{} is not a photo or a video",
-            file.display()
-        );
+            .with_context(|| format!("open {}", path.display()))?;
+        if path.is_dir() {
+            // The files of a folder, not of the folders in it.
+            let inside = std::fs::read_dir(&path)?.flatten().map(|e| e.path());
+            let mut inside: Vec<_> = inside.filter(|p| p.is_file()).collect();
+            inside.sort();
+            files.append(&mut inside);
+        } else {
+            files.push(path);
+        }
+    }
+    files.retain(|path| {
+        let good = crate::media::is_media(path);
+        skipped += usize::from(!good);
+        good
+    });
+    ensure!(!files.is_empty(), "There are no photos or videos here");
+    let mut items = Vec::new();
+    for path in files {
         let bytes = path.metadata()?.len();
         items.push(Item {
             via: Via::Local,
@@ -369,6 +383,7 @@ fn put(files: Vec<PathBuf>, album: bool) -> Result<()> {
             .flat_map(|i| i.files.iter().map(|f| f.path.clone()))
             .collect();
         items.retain(|i| have.insert(i.files[0].path.clone()));
+        let added = items.len();
         if album {
             let mut left = items
                 .iter()
@@ -395,7 +410,13 @@ fn put(files: Vec<PathBuf>, album: bool) -> Result<()> {
             items.sort_by_key(|i| store::kind_of(&i.name) == "gif");
         }
         s.collect(items);
-        Ok(())
+        Ok(added)
+    })
+    .map(|added| {
+        println!(
+            "{}",
+            serde_json::json!({"added": added, "skipped": skipped})
+        )
     })
 }
 

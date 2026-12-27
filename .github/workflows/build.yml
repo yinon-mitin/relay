@@ -1,0 +1,29 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    # The shipped program is for ARM, and the checks run it.
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg shellcheck qt6-declarative-dev-tools
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
+      - run: node tests/ui.test.js
+      - run: node --check extension/background.js
+      - run: shellcheck bin/configure bin/uninstall bin/refresh-dist bin/lint-qml
+      - run: bin/lint-qml
+      - name: The shipped program runs and has the plugin's version
+        run: test "$(bin/dist/relay --version)" = "relay $(jq -r .version manifest.json)"

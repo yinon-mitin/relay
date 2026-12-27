@@ -1,44 +1,91 @@
 # Relay
 
 Sends photos, videos, and GIFs to your Telegram channels as posts with
-previews, not as files. One Rust program, and soon an
-[Omarchy](https://omarchy.org) plugin with a window around it.
-
-> **Early stage.** Sending works from the command line. The window, the browser
-> extension, and downloading from web pages come next: see the
-> [design](docs/design.md).
+previews, not as files. An [Omarchy](https://omarchy.org) plugin: a window with
+a grid of previews, a browser extension, and one Rust program that does the
+work.
 
 ## What it does
 
+- **From the web.** Press `Alt+Shift+R` on a post, a gallery, or a profile.
+  Relay downloads what is there, sends it, and deletes the original. From a
+  long list you can pick just the ones you want.
+- **From your computer.** Drop files on the window. Nothing goes out until you
+  press Send, and your files are never changed or deleted.
+- **Collect first, sort later.** Switch to *Collect*, and pages from the browser
+  wait in the grid next to your files. Click them in the order you want and
+  make albums.
 - **Fits files to Telegram.** Videos that would not play while loading are
   repaired without quality loss or converted to H.264. Photos over the limits
-  get a smaller copy. GIFs become silent animations, and a video without sound
-  stays a video. Your files are never changed.
-- **Albums** of up to 10 photos and videos, in your order.
-- **Careful when the connection breaks.** Uploads continue from the part that
-  failed. A post is never made twice: if its outcome cannot be known, Relay
-  says so.
+  get a smaller copy. GIFs become silent animations.
+- **Never posts twice by accident.** It remembers what is in which channel and
+  asks before a repeat. If the connection breaks at the moment of publishing,
+  it says so instead of trying again.
 - **Stops at once,** except in the moment a post is being published.
 
-## Use
+## Install
 
-Needs `ffmpeg` and Rust to build:
+The shipped program is for **aarch64** (ARM). On other machines install Rust
+and run `bin/refresh-dist` in the plugin folder.
 
 ```bash
-cargo build --release
-relay login                  # API ID and hash come from https://my.telegram.org
-relay channels               # channels you can post to, with their IDs
-relay send --channel -1001234567890 --caption 'Summer' *.jpg clip.mp4
+omarchy plugin add https://github.com/yinon-mitin/relay
+omarchy bar put io.github.yinon-mitin.relay --section right
 ```
 
-`--album 1` makes every file a post of its own. `--json` reports each step as a
-line, for other programs. The exit code is 0 when every file was sent.
+It needs `ffmpeg`, and `gallery-dl` and `yt-dlp` for pages from the web.
+
+1. Open the window with a right click on the bar icon and log in under
+   Settings. The API ID and hash come from <https://my.telegram.org>.
+2. Choose a channel at the top.
+3. For the browser: open `chrome://extensions`, turn on Developer mode, press
+   *Load unpacked*, and choose the `extension` folder. Settings has its path.
+
+`bin/uninstall` removes what the plugin has put outside its folder.
+
+## The window
+
+| | |
+| --- | --- |
+| Click | select, in the order of the album |
+| `Shift` + click | select up to here |
+| Double click, `Space` | open |
+| `Ctrl+Enter` | send what is selected, or everything collected |
+| `A` | make an album of the selection |
+| `Ctrl+V` | add copied files or a link |
+| `Ctrl+O` | choose files |
+| `+`, `-`, `Ctrl` + wheel | thumbnail size |
+
+A left click on the bar icon shows what is being sent. To bind a key to the
+window: `omarchy-shell io.github.yinon-mitin.relay window`.
+
+## The command line
+
+```bash
+relay add https://example.com/post/1      # --collect or --now override the setting
+relay put --album *.jpg                   # into the grid
+relay tray send
+relay list                                # the queue as JSON
+relay send --channel -1001234567890 clip.mp4   # at once, past the queue
+```
 
 ## Your account
 
 The login opens your whole Telegram account. It stays in
 `~/.local/state/relay/account.json`, readable by you only. `relay logout` ends
 it here and at Telegram.
+
+## Development
+
+```bash
+cargo test && cargo build
+node tests/ui.test.js && node tests/extension.test.js
+bin/lint-qml
+bin/refresh-dist      # before committing a change in src/
+```
+
+The tests use a pretended Telegram that release builds do not contain. The
+[design](docs/design.md) explains the parts.
 
 ## License
 

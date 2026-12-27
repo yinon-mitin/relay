@@ -579,6 +579,12 @@ fn own_files_are_sent_and_never_deleted() {
     let text = rig.root.join("own/notes.txt");
     std::fs::write(&text, "x").unwrap();
     rig.refused(&["put", text.to_str().unwrap()]);
+    // A folder with something else in it.
+    let folder = rig.root.join("own");
+    assert_eq!(
+        rig.ok(&["put", folder.to_str().unwrap()]),
+        r#"{"added":2,"skipped":1}"#
+    );
 }
 
 #[test]

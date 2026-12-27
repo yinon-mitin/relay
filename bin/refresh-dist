@@ -1,0 +1,13 @@
+#!/bin/bash
+# Build the program that is shipped with the plugin. Run it before committing a
+# change in src/.
+set -euo pipefail
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+# Without the paths of the machine it was built on.
+RUSTFLAGS="--remap-path-prefix=$HOME=/build" cargo build --release --locked
+mkdir -p bin/dist
+# A new file, not new contents: the old program may be running.
+install -m 0755 target/release/relay bin/dist/relay.new
+strip bin/dist/relay.new
+mv -f bin/dist/relay.new bin/dist/relay
+bin/dist/relay --version

@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "io.github.yinon-mitin.relay",
+  "name": "Relay",
+  "version": "0.1.0",
+  "author": "yinon-mitin",
+  "license": "MIT",
+  "description": "Send photos, videos, and GIFs from web pages and your computer to Telegram channels.",
+  "kinds": ["bar-widget"],
+  "entryPoints": { "barWidget": "BarWidget.qml" },
+  "barWidget": {
+    "displayName": "Relay",
+    "description": "Send media to Telegram channels",
+    "category": "Tools",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}
