@@ -129,6 +129,16 @@ Flickable {
       }
     }
     Part {
+      head: root.engine.tr("set.photos")
+      Toggle {
+        width: column.width
+        label: root.engine.tr("set.photoFiles")
+        checked: root.engine.config.photo_files === true
+        onClicked: root.engine.run(["config", "--photo-files", root.engine.config.photo_files ? "off" : "on"])
+      }
+      Note { text: root.engine.tr("set.photoFilesText") }
+    }
+    Part {
       head: root.engine.tr("set.extension")
       Note { text: root.engine.tr("set.extensionText") }
       Label { width: column.width; text: root.engine.extensionDir; elide: Text.ElideMiddle }

@@ -148,6 +148,8 @@ pub struct Job {
 pub struct Config {
     /// Put the source link under each post.
     pub caption_source: bool,
+    /// Photos that Telegram would reduce go as files.
+    pub photo_files: bool,
     /// Where to send: a chat id.
     pub channel: String,
     pub channel_title: String,

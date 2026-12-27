@@ -297,6 +297,32 @@ async fn media<W: Wire>(
         None => None,
     };
     let name = item.path.file_name().unwrap_or_default().to_string_lossy();
+    if item.kind == Kind::File {
+        return Ok(tl::types::InputMediaUploadedDocument {
+            nosound_video: false,
+            force_file: true,
+            spoiler: false,
+            file,
+            thumb,
+            mime_type: crate::media::mime(&item.path).into(),
+            attributes: vec![
+                tl::types::DocumentAttributeImageSize {
+                    w: item.width as i32,
+                    h: item.height as i32,
+                }
+                .into(),
+                tl::types::DocumentAttributeFilename {
+                    file_name: name.into_owned(),
+                }
+                .into(),
+            ],
+            stickers: None,
+            video_cover: None,
+            video_timestamp: None,
+            ttl_seconds: None,
+        }
+        .into());
+    }
     let mut attributes = vec![
         tl::types::DocumentAttributeVideo {
             round_message: false,

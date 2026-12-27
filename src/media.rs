@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
 const PHOTO_MAX: u64 = 10 << 20; // Telegram refuses larger photos
+const PHOTO_SHOWN: u32 = 2560; // it reduces larger ones to this side
 const PHOTO_SIDES_MAX: u32 = 10_000;
 const PHOTO_RATIO_MAX: u32 = 20;
 const ANIMATED: [&str; 2] = ["gif", "apng"];
@@ -21,6 +22,8 @@ pub enum Kind {
     Video,
     /// A silent looping clip, what Telegram calls a GIF.
     Animation,
+    /// A photo that goes as a file, unchanged.
+    File,
 }
 
 /// `path` is the original or its copy.
@@ -220,7 +223,8 @@ const H264: [&str; 12] = [
 const TRACKS: [&str; 4] = ["-map", "0:V:0", "-map", "0:a:0?"];
 
 /// `work` must be a folder of this file's own. `limit` is the largest upload.
-pub async fn prepare(source: &Path, work: &Path, limit: u64) -> Result<Ready> {
+/// With `whole`, photos that Telegram would reduce become files.
+pub async fn prepare(source: &Path, work: &Path, limit: u64, whole: bool) -> Result<Ready> {
     let size = std::fs::metadata(source)
         .with_context(|| format!("open {}", source.display()))?
         .len();
@@ -233,6 +237,10 @@ pub async fn prepare(source: &Path, work: &Path, limit: u64) -> Result<Ready> {
         bail!("Animated WebP is not supported");
     }
     if PHOTO.contains(&&*ext) {
+        if whole && let Some(file) = whole_photo(source, work, size).await? {
+            ensure!(size <= limit, "The file is larger than Telegram allows");
+            return Ok(file);
+        }
         return photo(source, size, &ext, copy("jpg")).await;
     }
 
@@ -286,6 +294,40 @@ pub async fn prepare(source: &Path, work: &Path, limit: u64) -> Result<Ready> {
     })
 }
 
+/// The photo as a file, if Telegram would not show all of it as a photo.
+async fn whole_photo(source: &Path, work: &Path, size: u64) -> Result<Option<Ready>> {
+    let info = probe(source).await?;
+    let (w, h) = (info.width, info.height);
+    ensure!(w > 0 && h > 0, "This file cannot be read as media");
+    let (long, short) = (w.max(h), w.min(h));
+    if long <= PHOTO_SHOWN && size <= PHOTO_MAX && long <= PHOTO_RATIO_MAX * short {
+        return Ok(None);
+    }
+    Ok(Some(Ready {
+        source: source.to_path_buf(),
+        path: source.to_path_buf(),
+        kind: Kind::File,
+        width: w,
+        height: h,
+        duration: 0.0,
+        thumb: cover(source, 0.0, &work.join("cover.jpg")).await,
+    }))
+}
+
+/// The type of a photo that goes as a file.
+pub fn mime(path: &Path) -> &'static str {
+    match &*extension(path) {
+        "png" => "image/png",
+        "webp" => "image/webp",
+        "avif" => "image/avif",
+        "bmp" => "image/bmp",
+        "jxl" => "image/jxl",
+        "heic" => "image/heic",
+        "tiff" => "image/tiff",
+        _ => "image/jpeg",
+    }
+}
+
 async fn photo(source: &Path, size: u64, ext: &str, copy: PathBuf) -> Result<Ready> {
     let info = probe(source).await?;
     let (w, h) = (info.width, info.height);
@@ -336,21 +378,22 @@ async fn cover(video: &Path, duration: f64, out: &Path) -> Option<PathBuf> {
     None
 }
 
-/// Albums in the given order, of at most `most` files. Telegram takes no
-/// animations into albums, so they stand alone.
+/// Albums in the given order, of at most `most` items. Telegram takes no
+/// animations into albums, so they stand alone, and files only among files.
 pub fn groups(items: Vec<Ready>, most: usize) -> Vec<Vec<Ready>> {
     let most = most.clamp(1, 10);
     let mut groups: Vec<Vec<Ready>> = Vec::new();
-    let mut open: Option<usize> = None;
+    let mut open: [Option<usize>; 2] = [None; 2]; // for media and for files
     for item in items {
         if item.kind == Kind::Animation {
             groups.push(vec![item]);
             continue;
         }
-        match open {
+        let open = &mut open[usize::from(item.kind == Kind::File)];
+        match *open {
             Some(n) if groups[n].len() < most => groups[n].push(item),
             _ => {
-                open = Some(groups.len());
+                *open = Some(groups.len());
                 groups.push(vec![item]);
             }
         }
@@ -385,7 +428,26 @@ mod tests {
     }
 
     async fn ready(dir: &Dir, path: &Path) -> Result<Ready> {
-        prepare(path, &dir.0.join("work"), 1 << 30).await
+        prepare(path, &dir.0.join("work"), 1 << 30, false).await
+    }
+
+    #[tokio::test]
+    async fn only_photos_telegram_would_reduce_go_as_files() {
+        for (name, size, kind) in [
+            ("fits.png", "2560x1000", Kind::Photo),
+            ("broad.png", "2562x1000", Kind::File),
+            ("tall.webp", "1000x3000", Kind::File),
+            ("narrow.png", "2100x100", Kind::File),
+        ] {
+            let (dir, path) = make(name, &format!("testsrc=s={size} -frames:v 1"));
+            let work = dir.0.join("work");
+            let r = prepare(&path, &work, 1 << 30, true).await.unwrap();
+            assert_eq!(r.kind, kind, "{name}");
+            assert_eq!(r.path, path, "unchanged");
+            assert_eq!(r.thumb.is_some(), kind == Kind::File, "{name}");
+        }
+        let (dir, path) = make("heavy.png", "testsrc=s=2562x1000 -frames:v 1");
+        assert!(prepare(&path, &dir.0.join("work"), 9, true).await.is_err());
     }
 
     const CLIP: &str = "testsrc=s=321x240:d=1:r=10";
@@ -463,5 +525,16 @@ mod tests {
             |most| -> Vec<usize> { groups(items.clone(), most).iter().map(Vec::len).collect() };
         assert_eq!(sizes(10), [10, 1, 2]);
         assert_eq!(sizes(1), [1; 13]);
+
+        let mut items = vec![item(Kind::File), item(Kind::Photo)];
+        items.extend([item(Kind::File), item(Kind::Video)]);
+        let kinds: Vec<Vec<Kind>> = groups(items, 10)
+            .iter()
+            .map(|g| g.iter().map(|r| r.kind).collect())
+            .collect();
+        assert_eq!(
+            kinds,
+            [[Kind::File, Kind::File], [Kind::Photo, Kind::Video]]
+        );
     }
 }

@@ -615,6 +615,29 @@ fn dropped_files_become_albums_of_ten_and_the_same_file_is_taken_once() {
 }
 
 #[test]
+fn large_photos_go_as_files_of_their_own_when_asked() {
+    let rig = Rig::new("ok");
+    let ids = rig.own(&["a.png", "b.png"], false);
+    let large = rig.root.join("own/large.png");
+    let made = Command::new("ffmpeg")
+        .args("-y -nostdin -loglevel error -f lavfi -i testsrc=s=3000x2000 -frames:v 1".split(' '))
+        .arg(&large)
+        .status();
+    assert!(made.unwrap().success());
+    rig.ok(&["put", large.to_str().unwrap()]);
+    rig.work();
+    let big = rig.tray_ids()[2].clone();
+    rig.ok(&["tray", "album", &ids[0], &big, &ids[1]]);
+    rig.ok(&["config", "--photo-files", "on"]);
+    rig.ok(&["tray", "send"]);
+    rig.work();
+    assert_eq!(rig.posts(), [vec!["a.png", "b.png"], vec!["large.png"]]);
+    let as_files: Vec<Value> = rig.posted().iter().map(|p| p["as_files"].clone()).collect();
+    assert_eq!(as_files, [json!(false), json!(true)]);
+    assert!(large.is_file());
+}
+
+#[test]
 fn an_album_has_one_text_and_can_be_taken_apart() {
     let rig = Rig::new("ok");
     let ids = rig.own(&["a.png", "b.png", "c.png"], false);

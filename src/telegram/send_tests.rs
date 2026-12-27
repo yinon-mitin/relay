@@ -237,3 +237,23 @@ async fn stopping_does_not_wait_out_a_pause_but_lets_a_post_finish() {
         assert_eq!(fake.posted.lock().unwrap().len(), posts);
     }
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_whole_photo_is_a_file_with_its_name_and_type() {
+    let file = file(10);
+    let path = File(file.0.with_extension("png"));
+    std::fs::rename(&file.0, &path.0).unwrap();
+    let item = Ready {
+        kind: Kind::File,
+        ..photo(&path)
+    };
+    let sent = media(&Fake::default(), &item, &|_| {}, |_, _| {}).await;
+    let Ok(tl::enums::InputMedia::UploadedDocument(doc)) = sent else {
+        panic!("not a file");
+    };
+    assert!(doc.force_file);
+    assert_eq!(doc.mime_type, "image/png");
+    let name = path.0.file_name().unwrap().to_string_lossy().into_owned();
+    let name = tl::types::DocumentAttributeFilename { file_name: name };
+    assert!(doc.attributes.contains(&name.into()));
+}

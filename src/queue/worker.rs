@@ -718,7 +718,12 @@ async fn post_all(
         let dir = scratch.join(n.to_string());
         std::fs::create_dir_all(&dir)?;
         match stop
-            .or(media::prepare(&file.path, &dir, desk.limit()))
+            .or(media::prepare(
+                &file.path,
+                &dir,
+                desk.limit(),
+                s.config.photo_files,
+            ))
             .await
         {
             None => return Ok(()),

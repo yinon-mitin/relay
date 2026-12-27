@@ -61,6 +61,9 @@ enum Command {
         /// Files in one post, 1 to 10.
         #[arg(long, default_value_t = 10, value_parser = clap::value_parser!(u8).range(1..=10))]
         album: u8,
+        /// Send photos that Telegram would reduce as files.
+        #[arg(long)]
+        photo_files: bool,
         /// Report in JSON lines.
         #[arg(long)]
         json: bool,
@@ -125,8 +128,9 @@ async fn run(command: Command) -> Result<bool> {
             channel,
             caption,
             album,
+            photo_files,
             json,
-        } => return send(files, &channel, &caption, album.into(), json).await,
+        } => return send(files, &channel, &caption, album.into(), photo_files, json).await,
     }
     Ok(true)
 }
@@ -137,6 +141,7 @@ async fn send(
     channel: &str,
     caption: &str,
     album: usize,
+    photo_files: bool,
     json: bool,
 ) -> Result<bool> {
     let account = Account::open().await?;
@@ -170,7 +175,10 @@ async fn send(
         std::fs::create_dir_all(&dir)?;
         let full = std::path::absolute(file).context("read the path")?;
         ensure!(media::is_media(&full), "{} is not media", file.display());
-        match stop.or(media::prepare(&full, &dir, account.limit)).await {
+        match stop
+            .or(media::prepare(&full, &dir, account.limit, photo_files))
+            .await
+        {
             None => return Ok(false),
             Some(Ok(item)) => ready.push(item),
             Some(Err(e)) => {

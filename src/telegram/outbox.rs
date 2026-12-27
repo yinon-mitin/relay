@@ -132,7 +132,8 @@ mod pretend {
                 .map(|r| r.source.file_name().unwrap().to_string_lossy())
                 .collect();
             let post = serde_json::json!({
-                "files": names, "caption": caption, "channel": self.channel
+                "files": names, "caption": caption, "channel": self.channel,
+                "as_files": group[0].kind == crate::media::Kind::File
             });
             let calls = self.line("calls", &post);
             on(Event::Progress {
