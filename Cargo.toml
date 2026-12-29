@@ -1,6 +1,6 @@
 [package]
 name = "relay"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 description = "Sends photos, videos, and GIFs to Telegram channels; the program behind the Omarchy Relay plugin"
 license = "MIT"

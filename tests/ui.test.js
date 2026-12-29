@@ -74,6 +74,13 @@ same(R.sentRows(history, 7, { ...all, days: 1 }, now).filter((r) => r.type === "
 same(R.sentRows(history, 7, { ...all, text: "EXAMPLE" }, now)[0].count, 1)
 same(R.sentRows(history, 7, { ...all, kind: "video" }, now)[0].count, 1)
 
+// What is shown, and what the program knows each post by.
+same(R.shownPosts(R.sentRows(history, 7, all, now)).map(R.reference), ["q", "p", at(26, 9) + "-"])
+same(R.shownPosts(R.sentRows(history, 7, { ...all, text: "example" }, now)).map(R.reference), ["q"])
+assert.strictEqual(R.reference(R.posts([{ at: 5, sha256: "ab" }])[0]), "5-ab")
+assert.strictEqual(R.keepDays({}), 30)
+assert.strictEqual(R.keepDays({ keep_days: 0 }), 0)
+
 // Numbers.
 assert.strictEqual(R.clock(75.2), "1:15")
 assert.strictEqual(R.clock(0), "")

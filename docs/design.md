@@ -60,3 +60,21 @@ videos that must not turn into GIFs, and telling "refused" from "unknown".
 2. Done: the plugin with window, queue, extension, and history.
 3. Done: files from the computer.
 4. Done: Reupload has left the Catch fork, where this began.
+
+## History
+
+The history is what the window lists under *Sent*, and what tells Relay that a post is in a channel already. The user
+wants to clear it, and wants old records to go by themselves, without Relay posting anything twice for that.
+
+- A record that is removed, by hand or by age, leaves the list together with its preview. What stays, in
+  `seen.jsonl`, is the checksum of the file, a checksum of each of its addresses, and the channel. No name, link, or
+  address can be read there.
+- By hand: one post, or everything the *Sent* page shows with its search and filters.
+- By age: 30 days unless the user says 7, 90, or never. This happens when the window opens and when the worker ends;
+  there is no timer in the background.
+- *Forget everything* removes the history and these checksums, after a second press.
+- With the records go finished jobs in the queue file and previews that nothing shows.
+- Posts in Telegram and the user's files are never touched.
+
+Considered: removing records completely (simpler, but the next send of an old page posts it again without asking),
+and only hiding old records (nothing gets smaller, addresses stay readable). The checksums were chosen.

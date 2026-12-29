@@ -4,6 +4,7 @@ import Quickshell.Io
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
+import "Relay.js" as Relay
 
 Flickable {
   id: root
@@ -17,6 +18,7 @@ Flickable {
   property string note: ""
   property bool wrong: false
   property bool ending: false // the second press ends the login
+  property bool forgetting: false // and this one forgets what was sent
 
   contentHeight: column.implicitHeight + side * 2
   clip: true
@@ -138,6 +140,27 @@ Flickable {
         onClicked: root.engine.run(["config", "--photo-files", root.engine.config.photo_files ? "off" : "on"])
       }
       Note { text: root.engine.tr("set.photoFilesText") }
+    }
+    Part {
+      head: root.engine.tr("set.history")
+      Choice {
+        engine: root.engine
+        values: [7, 30, 90, 0]
+        value: Relay.keepDays(root.engine.config)
+        words: "keep."
+        onChosen: function (days) { root.engine.run(["config", "--keep-days", String(days)]) }
+      }
+      Note { text: root.engine.tr("set.historyText") }
+      Act {
+        kind: root.forgetting ? "bad" : "line"
+        paper: root.paper
+        text: root.engine.tr(root.forgetting ? "set.forgetSure" : "set.forget")
+        onClicked: {
+          if (root.forgetting) root.engine.run(["history", "clear", "--everything"])
+          root.forgetting = !root.forgetting
+        }
+      }
+      Note { text: root.engine.tr("set.forgetText") }
     }
     Part {
       head: root.engine.tr("set.extension")

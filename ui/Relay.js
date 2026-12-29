@@ -255,6 +255,23 @@ function posts(history) {
   return out
 }
 
+function shownPosts(rows) {
+  var out = []
+  rows.forEach(function (r) { (r.posts || []).forEach(function (p) { out.push(p) }) })
+  return out
+}
+
+// What `relay history forget` knows a post by.
+function reference(post) {
+  var first = post.files[0]
+  return post.post || (first.at || 0) + "-" + (first.sha256 || "")
+}
+
+// How many days a record stays; 0 keeps it for good.
+function keepDays(config) {
+  return config.keep_days === undefined ? 30 : config.keep_days
+}
+
 function matches(needle, post) {
   var n = String(needle || "").trim().toLowerCase()
   if (n === "") return true

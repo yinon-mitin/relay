@@ -1,8 +1,7 @@
 //! The one process that downloads and sends. It ends when nothing is left to
 //! do and is started again by the next request.
-use super::store::{
-    self, Item, ItemStatus, Job, JobStatus, Known, Sent, StagedFile, Store, TRAY, Via,
-};
+use super::history::{self, Known, Sent};
+use super::store::{self, Item, ItemStatus, Job, JobStatus, StagedFile, Store, TRAY, Via};
 use super::{fetch, resolve};
 use crate::caption::Caption;
 use crate::files;
@@ -76,6 +75,9 @@ pub async fn run() -> Result<()> {
         recover()?;
         work().await?;
         sweep(); // only now: a download that has just begun has an empty folder
+        if let Err(e) = history::tidy() {
+            eprintln!("relay: tidy the history: {e:#}");
+        }
         drop(held);
         // A request that arrived while the lock was still held started no
         // worker of its own, so look once more.
@@ -864,7 +866,7 @@ fn sent(job: &Job, whose: &[(&Item, &StagedFile)], links: &[String]) -> Result<(
     let post = crate::util::new_id();
     let link = |n: usize| links.get(n).or(links.first()).cloned().unwrap_or_default();
     for (n, (item, file)) in whose.iter().enumerate() {
-        store::record_sent(&Sent::of(job, item, file, &post, &link(n)))?;
+        history::record_sent(&Sent::of(job, item, file, &post, &link(n)))?;
     }
     store::update(|s| {
         for (n, (item, file)) in whose.iter().enumerate() {

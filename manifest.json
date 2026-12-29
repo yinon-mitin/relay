@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "io.github.yinon-mitin.relay",
   "name": "Relay",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "author": "yinon-mitin",
   "license": "MIT",
   "description": "Send photos, videos, and GIFs from web pages and your computer to Telegram channels.",

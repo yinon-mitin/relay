@@ -30,6 +30,15 @@ one by one.
 The list at the top has the channels you can post to. Lists that wait for your answer go to the channel chosen now.
 What is already being sent stays with the old one.
 
+## History
+
+*Sent* lists what went out. Point at a post and press *Remove*, or press *Clear* to remove everything the search and
+the filters show. Posts also leave by themselves after 30 days; Settings has 7 days, 90 days, or for good.
+
+A removed post takes its preview with it. Relay keeps only checksums, with no name or address to read, so it still
+asks before sending the same thing again. *Forget everything* in Settings removes those too. Neither touches the posts
+in Telegram or your files.
+
 ## Keys
 
 | | |
@@ -61,6 +70,7 @@ use `omarchy-shell io.github.yinon-mitin.relay window`.
 |---|---|
 | Collect instead of sending at once | pages from the browser wait in the grid |
 | Link to the source under each post | a link behind a word, in the language of the system; an album made of several pages gets one for each |
+| History | how long a post stays on the *Sent* page: 7, 30 (the start), or 90 days, or for good |
 | Send large photos as files | Telegram reduces photos over 2560 px. As files they arrive unchanged, but with a small preview and in a post of their own |
 
 ## Command line
@@ -72,6 +82,8 @@ relay tray send
 relay list                                # the queue as JSON
 relay channels                            # with their IDs
 relay send --channel -1001234567890 clip.mp4   # at once, past the queue
+relay history clear                       # --everything forgets also what was sent
+relay config --keep-days 90               # 0 keeps the history for good
 ```
 
 `relay --help` lists the rest.

@@ -1,4 +1,4 @@
-//! The queue file and the history of what was sent.
+//! The queue file.
 //!
 //! One job is special: the tray. It collects files, from the computer and from
 //! the web, until the user makes posts of them. Sending takes them out of the
@@ -6,7 +6,6 @@
 use crate::files;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -143,7 +142,7 @@ pub struct Job {
     pub items: Vec<Item>,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
     /// Put the source link under each post.
@@ -157,6 +156,22 @@ pub struct Config {
     pub collect: bool,
     /// Tiles in a row, 2 to 12.
     pub columns: u8,
+    /// Days a record stays in the history; 0 keeps it.
+    pub keep_days: u32,
+}
+
+impl Default for Config {
+    fn default() -> Config {
+        Config {
+            caption_source: false,
+            photo_files: false,
+            channel: String::new(),
+            channel_title: String::new(),
+            collect: false,
+            columns: 0,
+            keep_days: 30,
+        }
+    }
 }
 
 pub const TRAY: &str = "tray";
@@ -174,32 +189,6 @@ pub struct Store {
 impl Item {
     pub fn kind(&self) -> &'static str {
         kind_of(&self.name)
-    }
-}
-
-impl Sent {
-    pub fn of(job: &Job, item: &Item, file: &StagedFile, post: &str, link: &str) -> Sent {
-        let own = item.via == Via::Local;
-        let name = file.path.file_name().unwrap_or_default();
-        Sent {
-            at: crate::util::now(),
-            name: name.to_string_lossy().into_owned(),
-            page: item.page.clone(),
-            keys: item_keys(item),
-            sha256: file.sha256.clone(),
-            bytes: file.bytes,
-            link: link.to_string(),
-            thumb: item.thumb.clone(),
-            channel: job.channel.clone(),
-            channel_title: job.channel_title.clone(),
-            post: post.to_string(),
-            path: if own {
-                file.path.to_string_lossy().into_owned()
-            } else {
-                String::new()
-            },
-            duration: item.duration,
-        }
     }
 }
 
@@ -269,10 +258,6 @@ fn path() -> Result<PathBuf> {
     Ok(files::state_dir()?.join("queue.json"))
 }
 
-pub fn history_path() -> Result<PathBuf> {
-    Ok(files::state_dir()?.join("history.jsonl"))
-}
-
 pub fn thumbs_dir() -> Result<PathBuf> {
     Ok(files::state_dir()?.join("thumbs"))
 }
@@ -302,83 +287,6 @@ pub fn update<T>(f: impl FnOnce(&mut Store) -> Result<T>) -> Result<T> {
     let out = f(&mut store)?;
     files::write_private(&path()?, &serde_json::to_vec(&store)?)?;
     Ok(out)
-}
-
-/// One sent file. `keys` are the addresses it can be recognised by.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Sent {
-    pub at: u64,
-    pub name: String,
-    pub page: String,
-    pub keys: Vec<String>,
-    pub sha256: String,
-    pub bytes: u64,
-    pub link: String,
-    pub thumb: String,
-    /// The chat id. Empty in records made before channels could be chosen.
-    pub channel: String,
-    pub channel_title: String,
-    /// Files of one post share it.
-    pub post: String,
-    /// Where the user's own file is.
-    pub path: String,
-    pub duration: f64,
-}
-
-/// Append and flush to disk before returning: the caller deletes the original
-/// right after this.
-pub fn record_sent(entry: &Sent) -> Result<()> {
-    use std::io::Write;
-    use std::os::unix::fs::OpenOptionsExt;
-    let mut line = serde_json::to_vec(entry)?;
-    line.push(b'\n');
-    let mut file = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .mode(0o600)
-        .open(history_path()?)?;
-    file.write_all(&line)?;
-    file.sync_all()?;
-    Ok(())
-}
-
-/// Addresses and checksums of everything sent. A damaged line is skipped.
-#[derive(Default)]
-pub struct Known {
-    keys: HashSet<String>,
-    sums: HashSet<String>,
-}
-
-impl Known {
-    /// What `channel` has already. Without a chosen channel, or for a record
-    /// that does not name one, assume it does: asking once too often is better
-    /// than posting twice.
-    pub fn load(channel: &str) -> Known {
-        let mut known = Known::default();
-        let text = history_path()
-            .and_then(|p| Ok(std::fs::read_to_string(p)?))
-            .unwrap_or_default();
-        for sent in text
-            .lines()
-            .filter_map(|l| serde_json::from_str::<Sent>(l).ok())
-            .filter(|s| channel.is_empty() || s.channel.is_empty() || s.channel == channel)
-        {
-            known.keys.extend(sent.keys);
-            if !sent.sha256.is_empty() {
-                known.sums.insert(sent.sha256);
-            }
-        }
-        known
-    }
-
-    pub fn has_item(&self, item: &Item) -> bool {
-        item_keys(item).iter().any(|k| self.keys.contains(k))
-    }
-
-    pub fn has_sum(&self, sum: &str) -> bool {
-        self.sums.contains(sum)
-    }
 }
 
 /// Addresses that identify an item. The page counts only when it holds this

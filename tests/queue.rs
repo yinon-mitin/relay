@@ -120,6 +120,66 @@ impl Rig {
         String::from_utf8_lossy(&out.stderr).into_owned()
     }
 
+    fn feed(&self, args: &[&str], text: &str) -> String {
+        let mut child = self
+            .cmd(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(text.as_bytes())
+            .unwrap();
+        let out = child.wait_with_output().unwrap();
+        let errors = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{args:?}: {errors}");
+        String::from_utf8(out.stdout).unwrap().trim().to_string()
+    }
+
+    fn state(&self, path: &str) -> PathBuf {
+        self.root.join(STATE).join(path)
+    }
+
+    /// A preview that was made `hours` ago.
+    fn thumb(&self, name: &str, hours: u64) -> String {
+        let path = self.state("thumbs").join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, "x").unwrap();
+        let made = std::time::SystemTime::now() - Duration::from_secs(hours * 3600);
+        let file = std::fs::File::options().write(true).open(&path).unwrap();
+        file.set_modified(made).unwrap();
+        path.to_string_lossy().into_owned()
+    }
+
+    /// A record of something sent `days` ago, with its preview.
+    fn old_record(&self, name: &str, days: u64, post: &str) -> Value {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap();
+        json!({
+            "at": now.as_secs() - days * 86400, "name": name, "sha256": format!("sum-{name}"),
+            "keys": [format!("https://example.com/{name}")], "channel": "-1001",
+            "thumb": self.thumb(&format!("{name}.jpg"), 48), "post": post,
+        })
+    }
+
+    fn write_history(&self, records: &[Value], tail: &str) {
+        let lines: String = records.iter().map(|r| format!("{r}\n")).collect();
+        std::fs::write(self.state("history.jsonl"), lines + tail).unwrap();
+    }
+
+    fn names(&self) -> Vec<String> {
+        let text = std::fs::read_to_string(self.state("history.jsonl")).unwrap_or_default();
+        text.lines()
+            .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+            .map(|r| r["name"].as_str().unwrap().to_string())
+            .collect()
+    }
+
     fn work(&self) {
         self.ok(&["run"]);
     }
@@ -1014,4 +1074,125 @@ fn stopping_ends_every_upload_under_way() {
     worker.wait().unwrap();
     assert_eq!((rig.posted().len(), rig.tray().len()), (0, 3));
     assert!(rig.tray().iter().all(|i| i["status"] == "ready"));
+}
+
+// ---- The history -----------------------------------------------------------
+
+#[test]
+fn a_removed_record_leaves_no_address_and_still_stops_a_repeat() {
+    let (rig, web) = (Rig::new("ok"), Web::new());
+    rig.ok(&["add", &web.url("post")]);
+    rig.work();
+    let record = rig.history().remove(0);
+    let thumb = PathBuf::from(record["thumb"].as_str().unwrap());
+    assert!(thumb.is_file());
+
+    let removed = rig.feed(&["history", "forget"], record["post"].as_str().unwrap());
+
+    assert_eq!(removed, "1");
+    assert!(rig.names().is_empty());
+    assert!(!thumb.exists());
+    assert!(
+        rig.jobs().is_empty(),
+        "the finished job goes with its record"
+    );
+    let kept = std::fs::read_to_string(rig.state("seen.jsonl")).unwrap();
+    assert!(!kept.contains("http") && !kept.contains("x.png"), "{kept}");
+
+    rig.ok(&["add", &web.url("post")]);
+    rig.work();
+    assert_eq!(rig.job()["question"], "repeat");
+    assert_eq!(rig.posted().len(), 1);
+}
+
+#[test]
+fn clearing_keeps_what_was_sent_known_unless_everything_is_forgotten() {
+    let (rig, web) = (Rig::new("ok"), Web::new());
+    let again = |rig: &Rig| {
+        rig.ok(&["add", &web.url("post")]);
+        rig.work();
+        rig.job()["question"].clone()
+    };
+    again(&rig);
+    assert_eq!(rig.ok(&["history", "clear"]), "1");
+    assert_eq!(again(&rig), "repeat");
+    // The job that waits for an answer is still the first on the list.
+    rig.ok(&["remove", rig.job()["id"].as_str().unwrap()]);
+
+    rig.ok(&["history", "clear", "--everything"]);
+    assert_eq!(std::fs::read(rig.state("seen.jsonl")).unwrap(), b"");
+    assert_eq!(again(&rig), "");
+    assert_eq!(rig.posted().len(), 2);
+}
+
+#[test]
+fn a_post_goes_as_a_whole_also_one_without_an_id() {
+    let rig = Rig::new("ok");
+    let records = [
+        rig.old_record("1.jpg", 1, "album"),
+        rig.old_record("2.jpg", 1, "album"),
+        rig.old_record("imported.jpg", 1, ""),
+        rig.old_record("stays.jpg", 1, "other"),
+    ];
+    rig.write_history(&records, "");
+    let loose = format!("{}-sum-imported.jpg", records[2]["at"]);
+
+    let removed = rig.feed(&["history", "forget"], &format!("album\n{loose}\n"));
+
+    assert_eq!(removed, "3");
+    assert_eq!(rig.names(), ["stays.jpg"]);
+}
+
+#[test]
+fn old_records_go_by_themselves_after_thirty_days_unless_kept() {
+    let rig = Rig::new("ok");
+    let config: Value = serde_json::from_str(&rig.ok(&["config"])).unwrap();
+    assert_eq!(config["keep_days"], 30);
+    let old = rig.old_record("old.jpg", 31, "a");
+    let fresh = rig.old_record("fresh.jpg", 29, "b");
+    rig.write_history(&[old.clone(), fresh.clone()], "{broken\n");
+
+    rig.ok(&["config", "--keep-days", "0"]);
+    rig.ok(&["history", "tidy"]);
+    assert_eq!(rig.names(), ["old.jpg", "fresh.jpg"]);
+
+    rig.ok(&["config", "--keep-days", "30"]);
+    assert_eq!(rig.ok(&["history", "tidy"]), "1");
+    assert_eq!(rig.names(), ["fresh.jpg"]);
+    let text = std::fs::read_to_string(rig.state("history.jsonl")).unwrap();
+    assert!(
+        text.contains("{broken"),
+        "what cannot be read is not thrown away"
+    );
+    assert!(!PathBuf::from(old["thumb"].as_str().unwrap()).exists());
+    assert!(PathBuf::from(fresh["thumb"].as_str().unwrap()).exists());
+}
+
+#[test]
+fn previews_that_nothing_shows_are_swept_away() {
+    let rig = Rig::new("ok");
+    rig.own(&["mine.png"], false);
+    let in_tray = PathBuf::from(rig.tray()[0]["thumb"].as_str().unwrap());
+    let file = std::fs::File::options().write(true).open(&in_tray).unwrap();
+    file.set_modified(std::time::UNIX_EPOCH).unwrap();
+    let stray = PathBuf::from(rig.thumb("stray.jpg", 2));
+    let making = PathBuf::from(rig.thumb("making.jpg", 0));
+
+    rig.ok(&["history", "tidy"]);
+
+    assert!(in_tray.exists());
+    assert!(!stray.exists());
+    assert!(
+        making.exists(),
+        "one that was just made may not be written down yet"
+    );
+}
+
+#[test]
+fn the_worker_tidies_when_it_has_sent() {
+    let (rig, web) = (Rig::new("ok"), Web::new());
+    rig.write_history(&[rig.old_record("old.jpg", 90, "a")], "");
+    rig.ok(&["add", &web.url("post")]);
+    rig.work();
+    assert_eq!(rig.names(), ["x.png"]);
 }
