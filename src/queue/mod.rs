@@ -1,16 +1,18 @@
 //! The queue: what comes in from the web and the computer, and what the user
 //! does with it. The worker does the rest.
 mod fetch;
+mod history;
 mod resolve;
 pub mod store;
 mod worker;
 
 use anyhow::{Context, Result, ensure};
 use clap::Subcommand;
+use history::Known;
 use serde::{Deserialize, Serialize};
 use std::io::Read;
 use std::path::PathBuf;
-use store::{Item, ItemStatus, Job, JobStatus, Known, StagedFile, TRAY, Via};
+use store::{Item, ItemStatus, Job, JobStatus, StagedFile, TRAY, Via};
 
 #[derive(Subcommand)]
 pub enum Action {
@@ -57,6 +59,11 @@ pub enum Action {
         #[command(subcommand)]
         action: TrayAction,
     },
+    /// Clear the history of what was sent.
+    History {
+        #[command(subcommand)]
+        action: HistoryAction,
+    },
     /// Show or change the settings.
     Config {
         /// Put the source link under each post: on or off.
@@ -74,9 +81,26 @@ pub enum Action {
         /// Tiles in a row of the window.
         #[arg(long, value_parser = clap::value_parser!(u8).range(2..=12))]
         columns: Option<u8>,
+        /// Days a record stays in the history; 0 keeps it for good.
+        #[arg(long)]
+        keep_days: Option<u32>,
     },
     /// Work through the queue until nothing is left to do.
     Run,
+}
+
+#[derive(Subcommand)]
+pub enum HistoryAction {
+    /// Remove the posts named on stdin, one in a line, as the window names them.
+    Forget,
+    /// Remove all records. Relay still knows what was sent.
+    Clear {
+        /// Forget also what was sent: nothing counts as a repeat afterwards.
+        #[arg(long)]
+        everything: bool,
+    },
+    /// Remove what is older than the history is kept, and unused previews.
+    Tidy,
 }
 
 #[derive(Subcommand)]
@@ -608,6 +632,23 @@ pub async fn run(action: Action) -> Result<()> {
             return Ok(());
         }
         Action::Run => return worker::run().await,
+        Action::History { action } => {
+            let gone = match action {
+                HistoryAction::Forget => {
+                    let mut named = String::new();
+                    std::io::stdin().take(1 << 20).read_to_string(&mut named)?;
+                    let named = named.split_whitespace().map(str::to_string);
+                    history::forget(&history::Which::Posts(named.collect()))?
+                }
+                HistoryAction::Clear { everything: false } => {
+                    history::forget(&history::Which::All)?
+                }
+                HistoryAction::Clear { everything: true } => history::erase()?,
+                HistoryAction::Tidy => history::tidy()?,
+            };
+            println!("{gone}");
+            return Ok(());
+        }
         Action::Tray { action } => tray(action)?,
         Action::Config {
             caption_source,
@@ -615,6 +656,7 @@ pub async fn run(action: Action) -> Result<()> {
             collect,
             channel,
             columns,
+            keep_days,
         } => {
             let named = channel.map(|id| {
                 let list = crate::telegram::channels::remembered();
@@ -642,6 +684,9 @@ pub async fn run(action: Action) -> Result<()> {
                 }
                 if let Some(columns) = columns {
                     s.config.columns = columns;
+                }
+                if let Some(days) = keep_days {
+                    s.config.keep_days = days;
                 }
                 Ok(s.config.clone())
             })?;
@@ -845,7 +890,7 @@ fn settle(job: &str, item: &str) -> Result<()> {
     ensure!(!items.is_empty(), "This item is not in question");
     for it in items {
         for file in it.files.iter().filter(|f| !f.sent) {
-            store::record_sent(&store::Sent::of(j, it, file, &post, ""))?;
+            history::record_sent(&history::Sent::of(j, it, file, &post, ""))?;
         }
         delete_staged(it.files.iter().map(|f| &f.path))?;
     }
@@ -877,15 +922,15 @@ pub fn import_catch() -> Result<usize> {
         .context("Catch has no Reupload history")?;
     let thumbs = store::thumbs_dir()?;
     std::fs::create_dir_all(&thumbs)?;
-    let have = std::fs::read_to_string(store::history_path()?).unwrap_or_default();
+    let have = std::fs::read_to_string(history::path()?).unwrap_or_default();
     let have: std::collections::HashSet<(u64, String)> = have
         .lines()
-        .filter_map(|l| serde_json::from_str::<store::Sent>(l).ok())
+        .filter_map(|l| serde_json::from_str::<history::Sent>(l).ok())
         .map(|e| (e.at, e.sha256))
         .collect();
     let mut count = 0;
     for line in text.lines() {
-        let Ok(mut entry) = serde_json::from_str::<store::Sent>(line) else {
+        let Ok(mut entry) = serde_json::from_str::<history::Sent>(line) else {
             continue;
         };
         if have.contains(&(entry.at, entry.sha256.clone())) {
@@ -899,7 +944,7 @@ pub fn import_catch() -> Result<usize> {
                 entry.thumb = new.to_string_lossy().into_owned();
             }
         }
-        store::record_sent(&entry)?;
+        history::record_sent(&entry)?;
         count += 1;
     }
     #[derive(Default, Deserialize)]
