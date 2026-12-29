@@ -19,6 +19,7 @@ Item {
   property var jobs: []
   property var config: ({})
   property var history: []
+  property var seen: [] // what stayed of records that are gone
   property var channels: []
   // The history is long and only the window needs it.
   property bool withHistory: false
@@ -27,7 +28,7 @@ Item {
   property string notice: ""
   property real speed: 0
 
-  readonly property var known: Relay.knownFiles(history)
+  readonly property var known: Relay.knownFiles(history.concat(seen))
   readonly property var channelOptions: Relay.channelOptions(channels, config)
   readonly property string channelName: config.channel_title || config.channel || ""
   readonly property var progress: Relay.progress(jobs)
@@ -118,6 +119,8 @@ Item {
       if (code !== 0) root.complain(root.firstError(wrong.text))
       else if (then) then(said.text)
       queueFile.reload()
+      // Also a file that was not there when the window opened.
+      if (root.withHistory) { historyFile.reload(); seenFile.reload() }
       root.next()
     }
   }
@@ -166,11 +169,20 @@ Item {
     }
   }
   FileView {
+    id: historyFile
     path: root.withHistory ? root.stateDir + "/history.jsonl" : ""
     watchChanges: true
     printErrors: false
     onFileChanged: reload()
     onLoaded: root.history = Relay.parseHistory(text())
+  }
+  FileView {
+    id: seenFile
+    path: root.withHistory ? root.stateDir + "/seen.jsonl" : ""
+    watchChanges: true
+    printErrors: false
+    onFileChanged: reload()
+    onLoaded: root.seen = Relay.parseHistory(text())
   }
   FileView {
     path: root.stateDir + "/channels.json"

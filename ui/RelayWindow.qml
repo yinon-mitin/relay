@@ -214,7 +214,7 @@ FloatingWindow {
   }
   function offer(name, job) { engine.run([name === "again" ? "confirm" : name, job.id]) }
 
-  Component.onCompleted: { engine.withHistory = true; engine.askLogin(); keys.forceActiveFocus() }
+  Component.onCompleted: { engine.withHistory = true; engine.askLogin(); engine.run(["history", "tidy"]); keys.forceActiveFocus() }
   Component.onDestruction: if (engine) engine.withHistory = false
 
   Rectangle {
@@ -665,8 +665,9 @@ FloatingWindow {
             required property string modelData
             readonly property bool on: root.dropZone === modelData
             readonly property color text: on ? root.color : root.ink
-            width: (parent.width - parent.spacing) / 2
-            height: parent.height
+            // The row may be gone first when the shell reloads the plugin.
+            width: parent ? (parent.width - parent.spacing) / 2 : 0
+            height: parent ? parent.height : 0
             color: on ? Commons.Color.accent : root.raised
             Column {
               anchors { left: parent.left; right: parent.right; top: parent.top; margins: Style.space(32) }

@@ -14,6 +14,7 @@ Relay sends photos, videos and GIFs to your Telegram channels as posts with prev
 - **Makes albums.** Collect files from anywhere, click them in the order you want, add a caption.
 - **Fits files to Telegram.** Repairs or converts videos that would not play, and makes smaller copies of photos over the limits.
 - **Asks before a repeat.** It remembers what is in which channel. If the connection breaks while publishing, it says so and does not post again by itself.
+- **Keeps the history short.** Remove one post or everything shown; old ones leave by themselves, and it still knows what was sent.
 - **Works on several at a time.** Downloads and uploads run side by side, and posts still come out in order.
 
 ## Install

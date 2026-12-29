@@ -17,6 +17,7 @@ Item {
   readonly property color dim: Util.alpha(ink, 0.65)
   signal leave()
 
+  property bool sure: false // the second press clears what is shown
   property string kind: ""
   property int days: 0
   readonly property real gap: Style.space(10)
@@ -24,11 +25,17 @@ Item {
   readonly property var rows: Relay.sentRows(engine.history, cols, { text: needle.text, kind: kind, days: days }, Date.now())
 
   function search() { needle.forceActiveFocus(); needle.selectAll() }
+  function forget(posts) { engine.run(["history", "forget"], posts.map(Relay.reference).join("\n")) }
   function again(post) {
     var own = post.files.map(function (f) { return f.path }).filter(function (p) { return !!p })
     if (own.length > 0) engine.put(own, post.files.length > 1)
     else engine.add(post.files[0].page)
   }
+
+  // A question about one selection does not carry over to another.
+  onKindChanged: sure = false
+  onDaysChanged: sure = false
+  Timer { running: root.sure; interval: 5000; onTriggered: root.sure = false }
 
   Row {
     id: tools
@@ -36,36 +43,29 @@ Item {
     spacing: Style.space(10)
     TextField {
       id: needle
-      width: parent.width - kinds.width - times.width - parent.spacing * 2
+      width: parent.width - kinds.width - times.width - clear.width - parent.spacing * 3
+      onTextChanged: root.sure = false
       anchors.verticalCenter: parent.verticalCenter
       placeholderText: root.engine.tr("sent.search")
       Keys.onEscapePressed: { if (text !== "") clear(); else root.leave() }
       Component.onCompleted: forceActiveFocus()
     }
-    component Choice: Row {
-      id: choice
-      property var values: []
-      property var value
-      property string words: ""
-      signal chosen(var value)
-      Repeater {
-        model: choice.values
-        Rectangle {
-          id: one
-          required property var modelData
-          readonly property bool on: choice.value === modelData
-          width: oneText.implicitWidth + Style.space(20)
-          height: Style.space(36)
-          color: on ? Util.alpha(Commons.Color.accent, 0.16) : "transparent"
-          border { width: 1; color: on ? Commons.Color.accent : Util.alpha(root.ink, 0.16) }
-          z: on ? 1 : 0
-          Label { id: oneText; anchors.centerIn: parent; text: root.engine.tr(choice.words + one.modelData); font.bold: one.on }
-          MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: choice.chosen(one.modelData) }
-        }
+    Choice { id: kinds; engine: root.engine; values: ["", "photo", "video", "gif"]; value: root.kind; words: "kind."; onChosen: function (v) { root.kind = v } }
+    Choice { id: times; engine: root.engine; values: [0, 1, 7, 30]; value: root.days; words: "days."; onChosen: function (v) { root.days = v } }
+    // Clears what the search and the filters show.
+    Act {
+      id: clear
+      readonly property var posts: Relay.shownPosts(root.rows)
+      enabled: posts.length > 0
+      kind: root.sure ? "bad" : "line"
+      paper: root.paper
+      icon: "󰆴"
+      text: root.sure ? root.engine.trn("sent.clearSure", posts.length) : root.engine.tr("sent.clear")
+      onClicked: {
+        if (root.sure) root.forget(posts)
+        root.sure = !root.sure
       }
     }
-    Choice { id: kinds; values: ["", "photo", "video", "gif"]; value: root.kind; words: "kind."; onChosen: function (v) { root.kind = v } }
-    Choice { id: times; values: [0, 1, 7, 30]; value: root.days; words: "days."; onChosen: function (v) { root.days = v } }
   }
 
   ListView {
@@ -137,6 +137,7 @@ Item {
               width: parent.width
               Act { width: parent.width; visible: !!post.first.link; kind: "bare"; leftAlign: true; pad: Style.space(10); icon: "󰏌"; text: root.engine.tr("act.post"); onClicked: Qt.openUrlExternally(post.first.link) }
               Act { width: parent.width; visible: !!post.first.path || !!post.first.page; kind: "bare"; leftAlign: true; pad: Style.space(10); icon: "󰑐"; text: root.engine.tr("act.again"); onClicked: root.again(post.modelData) }
+              Act { width: parent.width; kind: "bare"; leftAlign: true; pad: Style.space(10); icon: "󰆴"; text: root.engine.tr("act.remove"); onClicked: root.forget([post.modelData]) }
             }
           }
           Label {
